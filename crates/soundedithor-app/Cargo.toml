@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+eframe.workspace = true
+soundedithor-ui = { path = "../soundedithor-ui" }
+
 [[bin]]
 name = "soundedithor"
 path = "src/main.rs"

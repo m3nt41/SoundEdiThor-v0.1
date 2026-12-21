@@ -2,7 +2,9 @@
 
 ## Workspace
 
-`soundedithor-app` contiene el punto de entrada. El Batch 00 declara únicamente este crate. Los módulos siguientes se separarán cuando cuenten con código y consumidores reales.
+`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos y componentes. Los demás módulos se separarán cuando cuenten con código y consumidores reales.
+
+Las preferencias de vista se serializan con Serde bajo `workspace_layout_v1` en el almacenamiento de eframe. Conservan medidas preferidas, visibilidad, orden lateral, expansión del editor y escala. La geometría efectiva se ajusta al viewport en cada frame y reserva espacio para el arreglo. Los futuros espacios de trabajo pueden reutilizar los mismos docks aplicando un conjunto distinto de preferencias.
 
 | Componente previsto | Responsabilidad | Dependencias internas previstas |
 | --- | --- | --- |

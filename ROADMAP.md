@@ -4,8 +4,8 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 
 | Batch | Depende de | Entrega y aceptación |
 | --- | --- | --- |
-| 00 · Arquitectura y entorno | — | Workspace, arranque verificable en Windows, límite de dos jobs, documentación permanente y referencia visual. |
-| 01 · Diseño e interfaz base | 00 | Ventana nativa, tema común, componentes iniciales y paneles redimensionables con preferencias. Revisar el plan de abajo. |
+| 00 · Arquitectura y entorno · Completado | — | Workspace, arranque verificable en Windows, límite de dos jobs, documentación permanente y referencia visual. |
+| 01 · Diseño e interfaz base · Completado | 00 | Ventana nativa, tema común, componentes iniciales y paneles redimensionables con preferencias. |
 | 02 · Audio básico | 01 | Salida CPAL en Windows, reloj por muestras, señal básica audible, transporte y lecturas reales. Verificar formatos admitidos y recuperación de errores. |
 | 03 · Primitivas DSP | 02 | Osciladores, ruido, envolventes, filtros, suavizado y voces probados sin hardware. Verificar estabilidad y reducción de aliasing. |
 | 04 · Kinetik Drums | 03 | Diez voces de batería generadas localmente, parámetros y choke de hi-hats. Verificar que las voces sean distinguibles y estables. |
@@ -20,7 +20,7 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 | 13 · Exportación | 10, 11 | WAV offline 44,1/48 kHz en PCM16, PCM24 o float32, progreso, cancelación y colas de efectos. Comparar el renderizado con el motor compartido. |
 | 14 · Optimización y distribución | 12, 13 | Completar Midnight Circuit, medir en el equipo objetivo, validar el flujo musical completo y generar la distribución de Windows y documentación final. |
 
-## Batch 01 propuesto
+## Plan del Batch 01
 
 1. Crear `soundedithor-ui` y conectar la ventana nativa desde `soundedithor-app`. Usar `eframe` y `egui` con backend `wgpu`. Seleccionar versiones compatibles con Rust estable y comprobar el arranque en Windows antes de añadir paneles.
 2. Implementar tema, escalas, iconos y wordmark reemplazable según [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Centralizar las cadenas de la interfaz en inglés. Crear primero cabeceras, botones, entradas y divisores reutilizables donde ya haya una interacción real.

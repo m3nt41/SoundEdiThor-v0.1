@@ -13,7 +13,7 @@ El [mockup aportado](assets/branding/interface-reference.png) define la referenc
 | Border | `#343438` | Separadores y contornos |
 | Grid | `#28282D` | Cuadrícula temporal y de edición |
 | Primary text | `#E4E4E7` | Etiquetas y lecturas principales |
-| Secondary text | `#85858C` | Contexto secundario |
+| Secondary text | `#A0A0AB` | Contexto secundario y etiquetas de estados vacíos |
 | Active control | `#DADADD` | Control activo |
 | Accent | `#A78BCE` | Selección y foco |
 | Accent muted | `#51445F` | Fondo de selección |
@@ -26,7 +26,7 @@ Colores iniciales de pistas para validar en el Batch 01. Batería `#8569A4`, baj
 
 ## Tipografía y geometría
 
-La propuesta inicial usa sans serif legible para controles y monoespaciada para tiempo y valores que cambian durante la reproducción. Tamaños base en puntos lógicos de egui: 12 para labels secundarios, 13 para controles, 15 para títulos y 24 para la posición musical. Espaciado base de 4, 8 y 12 puntos, bordes de 1 punto y radios de 3 o 4 puntos. Valida los mínimos con escalado de Windows y ventana de 1366 × 768. Las zonas laterales son plegables y el área central gana espacio al cerrarlas.
+La interfaz usa la sans serif incluida con egui para controles y la monoespaciada para la versión y futuras lecturas de transporte. Tamaños base en puntos lógicos: 12 para etiquetas secundarias, 13 para controles, 15 para títulos y 24 previstos para la posición musical. Espaciado base de 4, 8 y 12 puntos, bordes de 1 punto y radios de 4 puntos. Las zonas laterales son plegables y el área central gana espacio al cerrarlas. El secundario se aclara respecto a la paleta inicial para que se lea sobre las superficies elevadas.
 
 ## Controles
 
@@ -39,3 +39,5 @@ La propuesta inicial usa sans serif legible para controles y monoespaciada para 
 ## Composición
 
 Transporte fijo arriba, navegador lateral izquierdo, arreglo central, editor inferior e inspector derecho. Prioriza el arreglo al abrir en una pantalla pequeña y deja que el usuario amplíe el editor. Usa superficies planas, separadores finos y relieve discreto. Preserva el foco al cambiar de panel y limita el redibujado al trabajo visible. Los controles de reproducción, automatización, clips, instrumentos y mezcla aparecen cuando su función esté disponible.
+
+El Batch 01 aplica el tema a la barra de controles de vista, las cabeceras, los menús y los divisores. El navegador incorpora un relieve geométrico de seis facetas. La cuadrícula del área central es un fondo de trabajo y los cuatro paneles muestran estados vacíos. La franja superior reserva el lugar del transporte que se conectará al motor de audio.
