@@ -1,0 +1,29 @@
+# Roadmap
+
+El orden permite verificar una aplicación compilable al cerrar cada batch. [PROGRESS.md](PROGRESS.md) registra el estado comprobado. La [especificación maestra](MASTER_SPEC.md) gobierna los requisitos completos.
+
+| Batch | Depende de | Entrega y aceptación |
+| --- | --- | --- |
+| 00 · Arquitectura y entorno | — | Workspace, arranque verificable en Windows, límite de dos jobs, documentación permanente y referencia visual. |
+| 01 · Diseño e interfaz base | 00 | Ventana nativa, tema común, componentes iniciales y paneles redimensionables con preferencias. Revisar el plan de abajo. |
+| 02 · Audio básico | 01 | Salida CPAL en Windows, reloj por muestras, señal básica audible, transporte y lecturas reales. Verificar formatos admitidos y recuperación de errores. |
+| 03 · Primitivas DSP | 02 | Osciladores, ruido, envolventes, filtros, suavizado y voces probados sin hardware. Verificar estabilidad y reducción de aliasing. |
+| 04 · Kinetik Drums | 03 | Diez voces de batería generadas localmente, parámetros y choke de hi-hats. Verificar que las voces sean distinguibles y estables. |
+| 05 · Step Sequencer | 04 | Patrones editables de 16, 32 y 64 pasos, velocity, swing y edición sincronizada con el transporte. |
+| 06 · Sintetizadores y presets | 03, 05 | Sub Core 808 con legato/glide, Astra, Graphite, kits y catálogo editable. Audicionar diferencias tímbricas y nivel de salida. |
+| 07 · Piano Roll | 06 | Crear y transformar notas con snap, zoom y velocity, editar selección múltiple y previsualizar con teclado. Verificar liberación de notas al perder el foco. |
+| 08 · Arrangement | 05, 07 | Pistas y clips editables, patrón y canción, scroll, zoom, snap y regiones de loop. Verificar sincronía y operaciones sobre IDs estables. |
+| 09 · Mixer | 08 | Canales por pista y maestro, fader en dB, pan, mute, solo, nivel estéreo y clipping reales. Validar con múltiples pistas. |
+| 10 · Efectos | 03, 09 | Delay, reverb, chorus, saturación, filtro y limitador nativos. Editar el orden y bypass. Verificar medidores, forma de onda y FFT fuera del callback. |
+| 11 · Persistencia | 08, 10 | Nuevo, abrir y guardar `.sedth`, recientes, historial y recuperación. Probar round trip y recuperación segura después de una escritura interrumpida. |
+| 12 · Grabación | 07, 08, 11 | Captura de notas y patrones, overdub en loop y cuantización opcional. Verificar cruces del punto de loop. |
+| 13 · Exportación | 10, 11 | WAV offline 44,1/48 kHz en PCM16, PCM24 o float32, progreso, cancelación y colas de efectos. Comparar el renderizado con el motor compartido. |
+| 14 · Optimización y distribución | 12, 13 | Completar Midnight Circuit, medir en el equipo objetivo, validar el flujo musical completo y generar la distribución de Windows y documentación final. |
+
+## Batch 01 propuesto
+
+1. Crear `soundedithor-ui` y conectar la ventana nativa desde `soundedithor-app`. Usar `eframe` y `egui` con backend `wgpu`. Seleccionar versiones compatibles con Rust estable y comprobar el arranque en Windows antes de añadir paneles.
+2. Implementar tema, escalas, iconos y wordmark reemplazable según [DESIGN_SYSTEM.md](DESIGN_SYSTEM.md). Centralizar las cadenas de la interfaz en inglés. Crear primero cabeceras, botones, entradas y divisores reutilizables donde ya haya una interacción real.
+3. Construir el marco de cinco zonas. Verificar plegado lateral, redimensionado y ampliación del editor, foco y uso con teclado. Usar estados vacíos donde aún no existan datos editables. Incorporar las pestañas de cada editor al entrar su función en el roadmap.
+4. Persistir preferencias propias de layout como anchuras, alturas y visibilidad. Comprobar restauración al reabrir, valores ausentes o inválidos y adaptación al cambiar tamaño o DPI. Dejar los perfiles de trabajo preparados para activar sus paneles a medida que se implementen.
+5. Ejecutar formato, check, análisis y pruebas con el límite de Cargo. Validar el arranque, contraste, navegación, densidad y reinicio a 1366 × 768 y una resolución superior. Registrar las comprobaciones de hardware que puedan realizarse y actualizar el estado del batch.
