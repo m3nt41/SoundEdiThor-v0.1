@@ -157,17 +157,21 @@ pub fn empty(ui: &mut Ui, rect: Rect, icon: PanelIcon, message: &str) {
     let mut body = ui.new_child(UiBuilder::new().max_rect(rect.shrink(theme::GAP)));
     body.set_clip_rect(body.clip_rect().intersect(rect));
     body.with_layout(egui::Layout::top_down(Align::Center), |ui| {
-        ui.add_space((rect.height() * 0.5 - 32.0).max(0.0));
-        let (icon_rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-        ui.painter()
-            .rect_filled(icon_rect, theme::CORNER, theme::ELEVATED);
-        ui.painter().rect_stroke(
-            icon_rect,
-            theme::CORNER,
-            Stroke::new(theme::LINE, theme::BORDER),
-            StrokeKind::Inside,
-        );
-        icon.paint(ui.painter(), icon_rect.center(), theme::SECONDARY);
+        let show_icon = rect.height() >= 76.0;
+        let vertical_offset = if show_icon { 32.0 } else { 14.0 };
+        ui.add_space((rect.height() * 0.5 - vertical_offset).max(0.0));
+        if show_icon {
+            let (icon_rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+            ui.painter()
+                .rect_filled(icon_rect, theme::CORNER, theme::ELEVATED);
+            ui.painter().rect_stroke(
+                icon_rect,
+                theme::CORNER,
+                Stroke::new(theme::LINE, theme::BORDER),
+                StrokeKind::Inside,
+            );
+            icon.paint(ui.painter(), icon_rect.center(), theme::SECONDARY);
+        }
         ui.label(
             RichText::new(message)
                 .size(theme::SMALL_TEXT)

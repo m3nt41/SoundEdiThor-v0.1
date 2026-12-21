@@ -1,0 +1,468 @@
+use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU32, Ordering::Relaxed};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfig};
+use rtrb::{Consumer, Producer, RingBuffer};
+
+use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, Snapshot, Transport};
+
+const COMMAND_CAPACITY: usize = 16;
+const SNAPSHOT_CAPACITY: usize = 32;
+const DEVICE_POLL: Duration = Duration::from_secs(1);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct OutputSettings {
+    pub sample_rate: Option<u32>,
+    pub buffer_frames: Option<u32>,
+}
+
+#[derive(Debug)]
+pub struct OutputInfo {
+    pub device: String,
+    pub sample_rate: u32,
+    pub channels: u16,
+    pub sample_format: SampleFormat,
+    pub fixed_buffer: Option<u32>,
+    pub device_buffer: Option<u32>,
+}
+
+pub enum OutputStatus<'a> {
+    Starting,
+    Ready(&'a OutputInfo),
+    Unavailable(&'a str),
+}
+
+struct Session {
+    commands: Producer<Transport>,
+    snapshots: Consumer<Snapshot>,
+    info: OutputInfo,
+}
+
+enum Connection {
+    Starting,
+    Ready(Session),
+    Unavailable(String),
+}
+
+struct SharedControls {
+    bpm: AtomicU16,
+    looping: AtomicBool,
+    metronome: AtomicBool,
+    gain: AtomicU32,
+}
+
+impl SharedControls {
+    fn new() -> Self {
+        let initial = Controls::default();
+        Self {
+            bpm: AtomicU16::new(initial.bpm),
+            looping: AtomicBool::new(initial.looping),
+            metronome: AtomicBool::new(initial.metronome),
+            gain: AtomicU32::new(initial.gain.to_bits()),
+        }
+    }
+
+    fn load(&self) -> Controls {
+        Controls {
+            bpm: self.bpm.load(Relaxed),
+            looping: self.looping.load(Relaxed),
+            metronome: self.metronome.load(Relaxed),
+            gain: f32::from_bits(self.gain.load(Relaxed)),
+        }
+    }
+}
+
+pub struct AudioOutput {
+    request: SyncSender<OutputSettings>,
+    updates: Arc<Mutex<Option<Connection>>>,
+    controls: Arc<SharedControls>,
+    connection: Connection,
+    snapshot: Snapshot,
+}
+
+impl AudioOutput {
+    pub fn new(settings: OutputSettings) -> Self {
+        let (request, receiver) = mpsc::sync_channel(1);
+        let updates = Arc::new(Mutex::new(None));
+        let controls = Arc::new(SharedControls::new());
+        let worker_updates = Arc::clone(&updates);
+        let worker_controls = Arc::clone(&controls);
+        let worker = thread::Builder::new()
+            .name("soundedithor-output".into())
+            .spawn(move || run_worker(settings, receiver, &worker_updates, &worker_controls));
+        let connection = match worker {
+            Ok(_) => Connection::Starting,
+            Err(error) => Connection::Unavailable(error.to_string()),
+        };
+        Self {
+            request,
+            updates,
+            controls,
+            connection,
+            snapshot: Snapshot::default(),
+        }
+    }
+
+    pub fn update(&mut self) {
+        if let Ok(mut update) = self.updates.try_lock()
+            && let Some(connection) = update.take()
+        {
+            self.connection = connection;
+            self.snapshot = Snapshot::default();
+        }
+        if let Connection::Ready(session) = &mut self.connection {
+            let mut peak = [0.0_f32; 2];
+            let mut clipping = false;
+            for _ in 0..SNAPSHOT_CAPACITY {
+                let Ok(mut snapshot) = session.snapshots.pop() else {
+                    break;
+                };
+                for (held, level) in peak.iter_mut().zip(snapshot.peak) {
+                    *held = held.max(level);
+                }
+                clipping |= snapshot.clipping;
+                snapshot.peak = peak;
+                snapshot.clipping = clipping;
+                self.snapshot = snapshot;
+            }
+        }
+    }
+
+    pub fn status(&self) -> OutputStatus<'_> {
+        match &self.connection {
+            Connection::Starting => OutputStatus::Starting,
+            Connection::Ready(session) => OutputStatus::Ready(&session.info),
+            Connection::Unavailable(error) => OutputStatus::Unavailable(error),
+        }
+    }
+
+    pub fn snapshot(&self) -> Snapshot {
+        self.snapshot
+    }
+
+    pub fn transport(&mut self, state: Transport) -> bool {
+        if let Connection::Ready(session) = &mut self.connection {
+            !session.commands.is_abandoned() && session.commands.push(state).is_ok()
+        } else {
+            false
+        }
+    }
+
+    pub fn set_controls(&self, controls: Controls) {
+        self.controls
+            .bpm
+            .store(controls.bpm.clamp(MIN_BPM, MAX_BPM), Relaxed);
+        self.controls.looping.store(controls.looping, Relaxed);
+        self.controls.metronome.store(controls.metronome, Relaxed);
+        let gain = if controls.gain.is_finite() {
+            controls.gain.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self.controls.gain.store(gain.to_bits(), Relaxed);
+    }
+
+    pub fn reconfigure(&mut self, settings: OutputSettings) -> bool {
+        if self.request.try_send(settings).is_ok() {
+            self.connection = Connection::Starting;
+            self.snapshot = Snapshot::default();
+            true
+        } else {
+            false
+        }
+    }
+}
+
+#[derive(Default)]
+struct Health {
+    invalid: AtomicBool,
+    xruns: AtomicU32,
+}
+
+struct ActiveStream {
+    _stream: cpal::Stream,
+    health: Arc<Health>,
+}
+
+fn run_worker(
+    mut settings: OutputSettings,
+    request: Receiver<OutputSettings>,
+    updates: &Mutex<Option<Connection>>,
+    controls: &Arc<SharedControls>,
+) {
+    let host = cpal::default_host();
+    let mut stream: Option<ActiveStream> = None;
+    let mut last_device = None;
+    let mut refresh = true;
+    loop {
+        let device = host.default_output_device();
+        let id = device.as_ref().and_then(|device| device.id().ok());
+        let invalid = stream
+            .as_ref()
+            .is_some_and(|stream| stream.health.invalid.load(Relaxed));
+        if refresh || invalid || id != last_device {
+            publish(updates, Connection::Starting);
+            drop(stream.take());
+            last_device = id;
+            let result = device
+                .ok_or_else(|| "No default output device is available.".to_owned())
+                .and_then(|device| open(&device, settings, controls));
+            match result {
+                Ok((active, session)) => {
+                    stream = Some(active);
+                    publish(updates, Connection::Ready(session));
+                }
+                Err(error) => publish(updates, Connection::Unavailable(error)),
+            }
+        }
+        match request.recv_timeout(DEVICE_POLL) {
+            Ok(next) => {
+                settings = next;
+                refresh = true;
+            }
+            Err(RecvTimeoutError::Timeout) => refresh = false,
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
+fn publish(updates: &Mutex<Option<Connection>>, connection: Connection) {
+    if let Ok(mut update) = updates.lock() {
+        *update = Some(connection);
+    }
+}
+
+fn open(
+    device: &cpal::Device,
+    settings: OutputSettings,
+    controls: &Arc<SharedControls>,
+) -> Result<(ActiveStream, Session), String> {
+    let default = device
+        .default_output_config()
+        .map_err(|err| err.to_string())?;
+    let selected = preferred_config(device, settings, &default);
+    let description = device.description().map_or_else(
+        |_| "Default output".to_owned(),
+        |info| info.name().to_owned(),
+    );
+    let first = open_config(
+        device,
+        &selected,
+        settings.buffer_frames,
+        controls,
+        &description,
+    );
+    if first.is_ok()
+        || selected.config() == default.config()
+            && selected.sample_format() == default.sample_format()
+    {
+        return first;
+    }
+    open_config(
+        device,
+        &default,
+        settings.buffer_frames,
+        controls,
+        &description,
+    )
+}
+
+fn preferred_config(
+    device: &cpal::Device,
+    settings: OutputSettings,
+    default: &SupportedStreamConfig,
+) -> SupportedStreamConfig {
+    if let Some(rate) = settings.sample_rate
+        && rate != default.sample_rate()
+        && let Ok(configs) = device.supported_output_configs()
+        && let Some(selected) = configs
+            .filter(|range| !range.sample_format().is_dsd())
+            .filter_map(|range| range.try_with_sample_rate(rate))
+            .min_by_key(|config| {
+                (
+                    config.channels() != default.channels(),
+                    config.sample_format() != default.sample_format(),
+                )
+            })
+    {
+        return selected;
+    }
+    *default
+}
+
+fn open_config(
+    device: &cpal::Device,
+    supported: &SupportedStreamConfig,
+    requested_buffer: Option<u32>,
+    controls: &Arc<SharedControls>,
+    name: &str,
+) -> Result<(ActiveStream, Session), String> {
+    let mut config = supported.config();
+    let format = supported.sample_format();
+    if let Some(frames) = requested_buffer
+        && frames > 0
+        && match supported.buffer_size() {
+            SupportedBufferSize::Range { min, max } => (*min..=*max).contains(&frames),
+            SupportedBufferSize::Unknown => true,
+        }
+    {
+        config.buffer_size = BufferSize::Fixed(frames);
+        if let Ok(opened) = build(device, config, format, controls, name) {
+            return Ok(opened);
+        }
+        config.buffer_size = BufferSize::Default;
+    }
+    build(device, config, format, controls, name)
+}
+
+fn build(
+    device: &cpal::Device,
+    config: StreamConfig,
+    format: SampleFormat,
+    controls: &Arc<SharedControls>,
+    name: &str,
+) -> Result<(ActiveStream, Session), String> {
+    let (commands, mut incoming) = RingBuffer::new(COMMAND_CAPACITY);
+    let (mut telemetry, snapshots) = RingBuffer::new(SNAPSHOT_CAPACITY);
+    let health = Arc::new(Health::default());
+    let callback_health = Arc::clone(&health);
+    let error_health = Arc::clone(&health);
+    let controls = Arc::clone(controls);
+    let mut engine = Engine::new(config.sample_rate);
+    let channels = usize::from(config.channels);
+    let on_error = move |error: cpal::Error| match error.kind() {
+        cpal::ErrorKind::Xrun => {
+            error_health.xruns.fetch_add(1, Relaxed);
+        }
+        cpal::ErrorKind::RealtimeDenied => {}
+        _ => error_health.invalid.store(true, Relaxed),
+    };
+
+    macro_rules! stream_for {
+        ($sample:ty) => {
+            device.build_output_stream::<$sample, _, _>(
+                config,
+                move |data, _| {
+                    let start = Instant::now();
+                    for _ in 0..COMMAND_CAPACITY {
+                        let Ok(command) = incoming.pop() else { break };
+                        engine.command(command);
+                    }
+                    let mut snapshot = engine.render(data, channels, controls.load(), start);
+                    snapshot.xruns = callback_health.xruns.load(Relaxed);
+                    let _ = telemetry.push(snapshot);
+                },
+                on_error,
+                Some(Duration::from_secs(2)),
+            )
+        };
+    }
+    let stream = match format {
+        SampleFormat::I8 => stream_for!(i8),
+        SampleFormat::I16 => stream_for!(i16),
+        SampleFormat::I24 => stream_for!(cpal::I24),
+        SampleFormat::I32 => stream_for!(i32),
+        SampleFormat::I64 => stream_for!(i64),
+        SampleFormat::U8 => stream_for!(u8),
+        SampleFormat::U16 => stream_for!(u16),
+        SampleFormat::U24 => stream_for!(cpal::U24),
+        SampleFormat::U32 => stream_for!(u32),
+        SampleFormat::U64 => stream_for!(u64),
+        SampleFormat::F32 => stream_for!(f32),
+        SampleFormat::F64 => stream_for!(f64),
+        _ => return Err(format!("Output format {format} is not supported.")),
+    }
+    .map_err(|err| err.to_string())?;
+
+    stream.play().map_err(|err| err.to_string())?;
+    let info = OutputInfo {
+        device: name.to_owned(),
+        sample_rate: config.sample_rate,
+        sample_format: format,
+        channels: config.channels,
+        fixed_buffer: match config.buffer_size {
+            BufferSize::Fixed(frames) => Some(frames),
+            BufferSize::Default => None,
+        },
+        device_buffer: stream.buffer_size().ok(),
+    };
+    Ok((
+        ActiveStream {
+            _stream: stream,
+            health,
+        },
+        Session {
+            commands,
+            snapshots,
+            info,
+        },
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wait_for(output: &mut AudioOutput, ready: impl Fn(&AudioOutput) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            output.update();
+            if ready(output) {
+                return;
+            }
+            if let OutputStatus::Unavailable(error) = output.status() {
+                panic!("Audio output unavailable: {error}");
+            }
+            assert!(Instant::now() < deadline, "audio output did not respond");
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a default audio output and plays a quiet test tone"]
+    fn device_smoke() {
+        let mut output = AudioOutput::new(OutputSettings::default());
+        output.set_controls(Controls {
+            gain: 0.08,
+            ..Default::default()
+        });
+        wait_for(&mut output, |output| output.snapshot().sample_rate > 0);
+        if let OutputStatus::Ready(info) = output.status() {
+            println!("Default output: {info:?}");
+        }
+        assert!(output.transport(Transport::Playing));
+        wait_for(&mut output, |output| {
+            output.snapshot().frames > 0 && output.snapshot().peak[0] > 0.0
+        });
+        println!("Playing: {:?}", output.snapshot());
+        assert!(output.transport(Transport::Paused));
+        wait_for(&mut output, |output| {
+            output.snapshot().state == Transport::Paused
+        });
+        let paused_position = output.snapshot().frames;
+        thread::sleep(Duration::from_millis(50));
+        output.update();
+        assert_eq!(output.snapshot().frames, paused_position);
+        assert!(output.transport(Transport::Stopped));
+        wait_for(&mut output, |output| {
+            output.snapshot().state == Transport::Stopped && output.snapshot().frames == 0
+        });
+
+        for rate in [44_100, 48_000] {
+            assert!(output.reconfigure(OutputSettings {
+                sample_rate: Some(rate),
+                buffer_frames: Some(256)
+            }));
+            wait_for(&mut output, |output| output.snapshot().sample_rate > 0);
+            assert_eq!(output.snapshot().state, Transport::Stopped);
+            let OutputStatus::Ready(info) = output.status() else {
+                panic!("missing output info")
+            };
+            println!("Requested {rate} Hz / 256 frames: {info:?}");
+        }
+    }
+}

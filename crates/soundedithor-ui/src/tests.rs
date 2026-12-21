@@ -37,6 +37,7 @@ fn workspace_shortcuts_preserve_collapsed_docks_through_editor_focus() {
     let mut workspace = Workspace {
         layout: LayoutPreferences::default(),
         version: "0.1.0",
+        transport: None,
     };
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
     key(&ctx, &mut workspace, Key::Num3, Modifiers::CTRL);
@@ -54,6 +55,7 @@ fn divider_resizes_with_pointer_and_focused_arrow_keys() {
     let mut workspace = Workspace {
         layout: LayoutPreferences::default(),
         version: "0.1.0",
+        transport: None,
     };
     let id = Id::unique(text::RESIZE_BROWSER);
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);

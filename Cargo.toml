@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/soundedithor-app", "crates/soundedithor-ui"]
+members = ["crates/soundedithor-app", "crates/soundedithor-audio", "crates/soundedithor-ui"]
 resolver = "3"
 
 [workspace.package]
@@ -8,7 +8,9 @@ edition = "2024"
 publish = false
 
 [workspace.dependencies]
+cpal = "0.18.2"
 eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "default_fonts", "persistence", "wgpu", "x11"] }
+rtrb = "0.3"
 serde = { version = "1", features = ["derive"] }
 
 [profile.dev]

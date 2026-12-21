@@ -1,6 +1,6 @@
 # SoundEdiThor
 
-Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. El Batch 01 incorpora la ventana nativa con el tema de SoundEdiThor y la distribución editable de paneles.
+Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. La ventana nativa contiene una distribución editable y un transporte conectado a la salida de audio de Windows.
 
 ## Compilar y ejecutar en Windows
 
@@ -14,6 +14,12 @@ cargo run --locked -p soundedithor-app
 Cargo descarga dependencias durante la primera compilación. Con la caché preparada puedes añadir `--offline`. La aplicación se ejecuta localmente. Cargo limita la compilación a dos trabajos y usa compilación incremental en desarrollo. Usa `--jobs 1` si necesitas reducir el consumo de memoria.
 
 Para consultar la versión desde la consola, ejecuta `cargo run --locked -p soundedithor-app -- --version`.
+
+## Reproducir el tono de prueba
+
+- Pulsa **Play** o `Space` para escuchar un tono de 220 Hz. **Pause** conserva la posición y **Stop** regresa al primer compás. El medidor muestra el pico y RMS de la salida. El control **Master** ajusta el nivel.
+- **Click** activa el metrónomo. Puedes editar **BPM** y activar **Loop** para repetir los primeros cuatro compases de 4/4.
+- **Audio** muestra el dispositivo predeterminado de Windows, la frecuencia, el formato y los datos de búfer disponibles. Permite solicitar 44,1 o 48 kHz y un tamaño de búfer. Si el dispositivo rechaza la solicitud, se usa su configuración compatible y el menú muestra el ajuste aplicado. **Reconnect audio** abre de nuevo la salida y deja el transporte detenido.
 
 ## Distribución de paneles
 
@@ -31,6 +37,8 @@ cargo test --workspace --locked
 ```
 
 Los comandos de formato y análisis requieren los componentes `rustfmt` y `clippy`. Para la prueba manual, abre la aplicación, redimensiona los divisores, oculta el inspector, expande y restaura el editor. Cierra y vuelve a abrir para confirmar las dimensiones y la visibilidad. Repite con una ventana de 1366 × 768 y con otra mayor. Cambia la escala desde **View** y verifica que el área central y los controles sigan accesibles. **Reset layout** devuelve los valores iniciales.
+
+Para probar el audio en Windows, abre la aplicación, pulsa **Play**, verifica el tono y el medidor y cambia el nivel maestro. Prueba **Pause**, **Stop**, el metrónomo y un ciclo de cuatro compases. Solicita las dos frecuencias y el búfer en **Audio** y comprueba la configuración aplicada. La prueba automatizada del dispositivo emite un tono breve a bajo nivel y se ejecuta por separado con `cargo test --locked -p soundedithor-audio device_smoke -- --ignored --nocapture`.
 
 ## Documentación
 

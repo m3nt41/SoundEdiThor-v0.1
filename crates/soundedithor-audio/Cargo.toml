@@ -1,0 +1,9 @@
+[package]
+name = "soundedithor-audio"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+cpal.workspace = true
+rtrb.workspace = true

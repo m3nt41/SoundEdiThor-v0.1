@@ -2,11 +2,11 @@
 
 ## Workspace
 
-`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos y componentes. Los demás módulos se separarán cuando cuenten con código y consumidores reales.
+`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos, componentes y transporte. `soundedithor-audio` contiene el reloj de muestras, el motor de prueba y la conexión a CPAL. Los demás módulos se separarán cuando cuenten con código y consumidores reales.
 
 Las preferencias de vista se serializan con Serde bajo `workspace_layout_v1` en el almacenamiento de eframe. Conservan medidas preferidas, visibilidad, orden lateral, expansión del editor y escala. La geometría efectiva se ajusta al viewport en cada frame y reserva espacio para el arreglo. Los futuros espacios de trabajo pueden reutilizar los mismos docks aplicando un conjunto distinto de preferencias.
 
-| Componente previsto | Responsabilidad | Dependencias internas previstas |
+| Componente | Responsabilidad | Dependencias internas previstas |
 | --- | --- | --- |
 | `core` | Identificadores estables, unidades musicales y metadatos de parámetros | — |
 | `sequencer` | Patrones, notas, clips y traducción de tiempo musical a eventos de reproducción | `core` |
@@ -20,7 +20,13 @@ Las preferencias de vista se serializan con Serde bajo `workspace_layout_v1` en 
 
 ## Audio en tiempo real
 
-El procesamiento interno será estéreo `f32`. CPAL negocia frecuencia, canales, formato y buffer con el dispositivo y adapta la salida cuando haga falta. El transporte se deriva del número de muestras procesadas. Los eventos se despachan por desplazamiento dentro de cada bloque y el motor aplica el tempo y la región de loop a partir de ese reloj.
+El motor de prueba procesa un bus estéreo `f32` y convierte PCM al formato de salida elegido por CPAL. El adaptador escribe en el primer par de canales o en el canal mono disponible. Conserva en silencio los canales adicionales. El hilo de gestión abre, detiene y crea dispositivos fuera del callback y de la UI. Detecta cambios del dispositivo predeterminado y reconstruye un stream invalidado. Cada apertura crea un transporte detenido, con colas nuevas y lecturas independientes.
+
+El callback consume órdenes de transporte en una cola SPSC acotada y lee los valores de BPM, loop, metrónomo y ganancia mediante atómicos. Publica snapshots pequeños en otra cola SPSC. Si el consumidor se retrasa, se descartan las nuevas lecturas hasta que vuelva a haber espacio. El callback no espera a la UI y el cambio de configuración se entrega al hilo de gestión mediante un canal acotado. La detección de dispositivo y la entrega del estado de conexión usan sincronización fuera del callback.
+
+El transporte cuenta frames procesados y acumula pulsos en enteros. Cada frame incrementa el acumulador por el BPM y cada pulso usa un denominador de frecuencia de muestreo por 60. Así conserva la fracción de pulso al cambiar el tempo o cruzar el loop y dispara el metrónomo en el frame correspondiente. La posición publicada corresponde a audio generado, sin compensar el búfer del dispositivo. La carga mide una media del tiempo de cómputo respecto a la duración del bloque. Las interrupciones se cuentan si CPAL las informa.
+
+### Diseño previsto para el grafo musical
 
 La UI edita un modelo de proyecto y envía cambios al motor mediante colas SPSC acotadas. La preparación de grafos, buffers de delay y representaciones de secuencias ocurre fuera del callback. Para cambiar el grafo, el callback recibe una instancia preparada en un límite de bloque y devuelve la anterior para su liberación fuera del hilo de audio. La capacidad de la cola de devolución se reserva antes de publicar cada recambio. El productor gestiona la saturación de colas y conserva una ruta para cancelar voces activas.
 

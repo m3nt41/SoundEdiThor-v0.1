@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 02
+
+- Salida de audio CPAL con negociación de frecuencia, formato, canales y búfer. Reconexión por cambios del dispositivo predeterminado o errores del stream.
+- Reproducción del tono de prueba con reloj de muestras, controles de reproducción, loop de cuatro compases, metrónomo y ganancia con rampa.
+- Medidor maestro de pico y RMS, posición, tiempo transcurrido y carga real del callback.
+
 ### Batch 01
 
 - Ventana nativa con egui y renderer `wgpu`, tema oscuro y wordmark propio.

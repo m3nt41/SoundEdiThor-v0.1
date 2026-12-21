@@ -6,7 +6,7 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 | --- | --- | --- |
 | 00 · Arquitectura y entorno · Completado | — | Workspace, arranque verificable en Windows, límite de dos jobs, documentación permanente y referencia visual. |
 | 01 · Diseño e interfaz base · Completado | 00 | Ventana nativa, tema común, componentes iniciales y paneles redimensionables con preferencias. |
-| 02 · Audio básico | 01 | Salida CPAL en Windows, reloj por muestras, señal básica audible, transporte y lecturas reales. Verificar formatos admitidos y recuperación de errores. |
+| 02 · Audio básico · Completado | 01 | Salida CPAL en Windows, reloj por muestras, tono de prueba, transporte y lecturas reales. Verificadas la negociación a 44,1 y 48 kHz y la reapertura del dispositivo. |
 | 03 · Primitivas DSP | 02 | Osciladores, ruido, envolventes, filtros, suavizado y voces probados sin hardware. Verificar estabilidad y reducción de aliasing. |
 | 04 · Kinetik Drums | 03 | Diez voces de batería generadas localmente, parámetros y choke de hi-hats. Verificar que las voces sean distinguibles y estables. |
 | 05 · Step Sequencer | 04 | Patrones editables de 16, 32 y 64 pasos, velocity, swing y edición sincronizada con el transporte. |

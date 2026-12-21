@@ -13,11 +13,15 @@ pub const SECONDARY: Color32 = Color32::from_rgb(0xa0, 0xa0, 0xab);
 pub const ACTIVE: Color32 = Color32::from_rgb(0xda, 0xda, 0xdd);
 pub const ACCENT: Color32 = Color32::from_rgb(0xa7, 0x8b, 0xce);
 pub const ACCENT_MUTED: Color32 = Color32::from_rgb(0x51, 0x44, 0x5f);
+pub const METER_NORMAL: Color32 = Color32::from_rgb(0x69, 0xc5, 0x8a);
+pub const METER_WARNING: Color32 = Color32::from_rgb(0xd5, 0xb6, 0x5d);
+pub const METER_CLIPPING: Color32 = Color32::from_rgb(0xe4, 0x5c, 0x5c);
 
 pub const TIGHT: f32 = 4.0;
 pub const GAP: f32 = 8.0;
 pub const PAD: f32 = 12.0;
 pub const BAR_HEIGHT: f32 = 48.0;
+pub const TRANSPORT_HEIGHT: f32 = 42.0;
 pub const HEADER_HEIGHT: f32 = 34.0;
 pub const CORNER: u8 = 4;
 pub const SMALL_TEXT: f32 = 12.0;

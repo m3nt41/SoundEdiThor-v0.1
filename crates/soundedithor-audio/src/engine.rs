@@ -1,0 +1,292 @@
+use cpal::{FromSample, SizedSample};
+use std::f32::consts::TAU;
+use std::time::Instant;
+
+pub const MIN_BPM: u16 = 40;
+pub const MAX_BPM: u16 = 240;
+const BEATS_PER_BAR: u64 = 4;
+const LOOP_BEATS: u64 = 4 * BEATS_PER_BAR;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Transport {
+    #[default]
+    Stopped,
+    Playing,
+    Paused,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Controls {
+    pub bpm: u16,
+    pub looping: bool,
+    pub metronome: bool,
+    pub gain: f32,
+}
+
+impl Default for Controls {
+    fn default() -> Self {
+        Self {
+            bpm: 120,
+            looping: false,
+            metronome: false,
+            gain: 0.5,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Snapshot {
+    pub state: Transport,
+    pub frames: u64,
+    pub sample_rate: u32,
+    pub beats: u64,
+    pub beat_hundredths: u64,
+    pub peak: [f32; 2],
+    pub rms: [f32; 2],
+    pub clipping: bool,
+    pub load: f32,
+    pub xruns: u32,
+}
+
+impl Snapshot {
+    pub fn musical_position(self) -> (u64, u64, u64) {
+        (
+            self.beats / BEATS_PER_BAR + 1,
+            self.beats % BEATS_PER_BAR + 1,
+            self.beat_hundredths,
+        )
+    }
+
+    pub fn elapsed_millis(self) -> u64 {
+        self.frames.saturating_mul(1000) / u64::from(self.sample_rate.max(1))
+    }
+}
+
+pub(crate) struct Engine {
+    rate: u32,
+    ticks_per_beat: u64,
+    ticks: u64,
+    frames: u64,
+    state: Transport,
+    tone_phase: f32,
+    click_phase: f32,
+    click_hz: f32,
+    click_remaining: u32,
+    beat_start: bool,
+    gain: f32,
+    gain_step: f32,
+    load: f32,
+}
+
+impl Engine {
+    pub fn new(rate: u32) -> Self {
+        Self {
+            rate,
+            ticks_per_beat: u64::from(rate) * 60,
+            ticks: 0,
+            frames: 0,
+            state: Transport::Stopped,
+            tone_phase: 0.0,
+            click_phase: 0.0,
+            click_hz: 0.0,
+            click_remaining: 0,
+            beat_start: true,
+            gain: 0.0,
+            gain_step: (1.0 / (rate as f32 * 0.008)).min(1.0),
+            load: 0.0,
+        }
+    }
+
+    pub fn command(&mut self, state: Transport) {
+        self.state = state;
+        if state == Transport::Stopped {
+            self.frames = 0;
+            self.ticks = 0;
+            self.beat_start = true;
+        }
+    }
+
+    pub fn render<T: SizedSample + FromSample<f32>>(
+        &mut self,
+        data: &mut [T],
+        channels: usize,
+        controls: Controls,
+        start: Instant,
+    ) -> Snapshot {
+        let playing = self.state == Transport::Playing;
+        let gain_target = if playing { controls.gain } else { 0.0 };
+        let step = u64::from(controls.bpm);
+        let loop_ticks = LOOP_BEATS * self.ticks_per_beat;
+        let click_length = (self.rate / 40).max(1);
+        let rate = self.rate as f32;
+        let mut peak = [0.0_f32; 2];
+        let mut energy = [0.0; 2];
+        let mut clipping = false;
+
+        if playing && controls.looping && self.ticks >= loop_ticks {
+            self.ticks %= loop_ticks;
+            self.frames = self.ticks / step;
+        }
+        let mut buffer = data.chunks_exact_mut(channels);
+        let count = buffer.len();
+        for frame in &mut buffer {
+            if playing && self.beat_start && controls.metronome {
+                let downbeat = (self.ticks / self.ticks_per_beat).is_multiple_of(BEATS_PER_BAR);
+                self.click_hz = if downbeat { 1500.0 } else { 1000.0 };
+                self.click_remaining = click_length;
+                self.click_phase = 0.0;
+            }
+            self.gain += (gain_target - self.gain).clamp(-self.gain_step, self.gain_step);
+            let mut sample = 0.0;
+            if self.gain > 0.0 {
+                sample = (TAU * self.tone_phase).sin() * 0.12;
+                advance_phase(&mut self.tone_phase, 220.0 / rate);
+                if self.click_remaining > 0 {
+                    let envelope = self.click_remaining as f32 / click_length as f32;
+                    sample += (TAU * self.click_phase).sin() * envelope.powi(2) * 0.18;
+                    advance_phase(&mut self.click_phase, self.click_hz / rate);
+                }
+                sample *= self.gain;
+            }
+            self.click_remaining = self.click_remaining.saturating_sub(1);
+            // The basic source is centered in the stereo bus. Extra device channels stay silent.
+            let stereo = [sample, sample];
+            for (channel, (peak, energy)) in peak.iter_mut().zip(energy.iter_mut()).enumerate() {
+                let sample = stereo[channel];
+                clipping |= sample.abs() >= 1.0;
+                let value = sample.clamp(-1.0, 1.0);
+                *peak = peak.max(value.abs());
+                *energy += value * value;
+                if let Some(output) = frame.get_mut(channel) {
+                    *output = T::from_sample(value);
+                }
+            }
+            frame
+                .iter_mut()
+                .skip(2)
+                .for_each(|sample| *sample = T::EQUILIBRIUM);
+
+            if playing {
+                let beat = self.ticks / self.ticks_per_beat;
+                self.frames += 1;
+                self.ticks += step;
+                self.beat_start = self.ticks / self.ticks_per_beat != beat;
+                if controls.looping && self.ticks >= loop_ticks {
+                    self.ticks -= loop_ticks;
+                    self.frames = 0;
+                }
+            }
+        }
+        buffer.into_remainder().fill(T::EQUILIBRIUM);
+
+        if count > 0 {
+            let ratio = start.elapsed().as_secs_f32() * rate / count as f32;
+            self.load += (ratio - self.load) * 0.1;
+        }
+        Snapshot {
+            state: self.state,
+            frames: self.frames,
+            sample_rate: self.rate,
+            beats: self.ticks / self.ticks_per_beat,
+            beat_hundredths: (self.ticks % self.ticks_per_beat) * 100 / self.ticks_per_beat,
+            peak,
+            rms: energy.map(|value| (value / count.max(1) as f32).sqrt()),
+            clipping,
+            load: self.load,
+            xruns: 0,
+        }
+    }
+}
+
+fn advance_phase(phase: &mut f32, step: f32) {
+    *phase += step;
+    *phase -= phase.floor();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn play_pause_and_stop_follow_the_rendered_sample_clock() {
+        for rate in [44_100, 48_000] {
+            let controls = Controls::default();
+            let mut engine = Engine::new(rate);
+            let mut stereo = vec![0.0_f32; rate as usize];
+            engine.command(Transport::Playing);
+            let play = engine.render(&mut stereo, 2, controls, Instant::now());
+            assert_eq!(play.frames, u64::from(rate) / 2);
+            assert_eq!(play.elapsed_millis(), 500);
+            assert_eq!(play.musical_position(), (1, 2, 0));
+            assert!(play.peak[0] > play.rms[0] && play.rms[0] > 0.02);
+            assert_eq!(play.peak[0], play.peak[1]);
+
+            engine.command(Transport::Paused);
+            let pause = engine.render(&mut stereo, 2, controls, Instant::now());
+            assert_eq!(pause.frames, play.frames);
+            assert!(
+                stereo[stereo.len() - 128..]
+                    .iter()
+                    .all(|sample| *sample == 0.0)
+            );
+            engine.command(Transport::Playing);
+            let resume = engine.render(&mut stereo, 2, controls, Instant::now());
+            assert_eq!(resume.frames, u64::from(rate));
+
+            engine.command(Transport::Stopped);
+            let stop = engine.render(&mut stereo, 2, controls, Instant::now());
+            assert_eq!(stop.frames, 0);
+            assert_eq!(stop.musical_position(), (1, 1, 0));
+        }
+    }
+
+    #[test]
+    fn loop_preserves_fractional_beat_timing_at_an_uneven_tempo() {
+        let rate = 44_100;
+        let controls = Controls {
+            bpm: 137,
+            looping: true,
+            ..Default::default()
+        };
+        let mut engine = Engine::new(rate);
+        engine.command(Transport::Playing);
+        let expected_wrap = (u64::from(rate) * 60 * LOOP_BEATS).div_ceil(u64::from(controls.bpm));
+        let mut samples = vec![0_i16; expected_wrap as usize];
+        let before = engine.render(
+            &mut samples[..expected_wrap as usize - 1],
+            1,
+            controls,
+            Instant::now(),
+        );
+        assert_eq!(before.musical_position(), (4, 4, 99));
+        let after = engine.render(&mut samples[..1], 1, controls, Instant::now());
+        assert_eq!(after.musical_position(), (1, 1, 0));
+        assert_eq!(after.frames, 0);
+        assert_eq!(
+            engine.ticks,
+            expected_wrap * u64::from(controls.bpm) % (u64::from(rate) * 60 * LOOP_BEATS)
+        );
+    }
+
+    #[test]
+    fn pcm_conversion_and_extra_channels_are_silent_at_stop() {
+        let mut engine = Engine::new(48_000);
+        let mut outputs = [0_u16; 1201];
+        let controls = Controls {
+            metronome: true,
+            ..Default::default()
+        };
+        engine.render(&mut outputs, 6, controls, Instant::now());
+        assert!(outputs.iter().all(|value| *value == 32768));
+
+        engine.command(Transport::Playing);
+        let snapshot = engine.render(&mut outputs, 6, controls, Instant::now());
+        assert!(snapshot.peak[0] > 0.0);
+        assert!(!snapshot.clipping);
+        for frame in outputs.as_chunks::<6>().0 {
+            assert_eq!(frame[0], frame[1]);
+            assert_eq!(frame[2..], [32768; 4]);
+        }
+        assert_eq!(outputs[1200], 32768);
+    }
+}

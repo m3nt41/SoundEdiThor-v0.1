@@ -1,6 +1,7 @@
 mod layout;
 mod text;
 mod theme;
+mod transport;
 mod widgets;
 
 use eframe::egui::{
@@ -32,6 +33,7 @@ const FOCUS_EDITOR: KeyboardShortcut =
 pub struct Workspace {
     layout: LayoutPreferences,
     version: &'static str,
+    transport: Option<transport::TransportPanel>,
 }
 
 impl Workspace {
@@ -39,7 +41,11 @@ impl Workspace {
         let layout = LayoutPreferences::load(cc.storage);
         theme::apply(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(layout.zoom_factor());
-        Self { layout, version }
+        Self {
+            layout,
+            version,
+            transport: Some(transport::TransportPanel::new()),
+        }
     }
 
     fn shortcuts(&mut self, ui: &Ui) {
@@ -239,7 +245,14 @@ impl Workspace {
         toolbar.max.y = toolbar.top() + theme::BAR_HEIGHT;
         self.toolbar(ui, toolbar);
         let mut bounds = viewport.shrink(theme::GAP);
-        bounds.min.y = toolbar.bottom() + theme::GAP;
+        let mut content_top = toolbar.bottom();
+        if let Some(transport) = &mut self.transport {
+            let mut row = toolbar.translate(vec2(0.0, theme::BAR_HEIGHT));
+            row.max.y = row.top() + theme::TRANSPORT_HEIGHT;
+            transport.show(ui, row);
+            content_top = row.bottom();
+        }
+        bounds.min.y = content_top + theme::GAP;
         self.docks(ui, bounds);
         if ui.ctx().zoom_factor() != self.layout.zoom_factor() {
             ui.ctx().set_zoom_factor(self.layout.zoom_factor());

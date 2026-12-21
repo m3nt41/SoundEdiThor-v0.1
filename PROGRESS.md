@@ -1,5 +1,24 @@
 # Estado del desarrollo
 
+## Batch 02 · Audio básico verificado en Windows
+
+- El transporte reproduce un tono de 220 Hz y un metrónomo opcional. La posición sigue las muestras procesadas. Play, Pause, Stop, tempo, región de loop de cuatro compases y ganancia maestra actúan sobre el motor.
+- La salida CPAL adapta PCM estéreo `f32` al formato y canales del dispositivo. El hilo de gestión reconstruye la salida al cambiar el dispositivo predeterminado, invalidarse el stream o solicitar una reconexión desde la UI.
+- Se publican pico y RMS por canal, clipping, posición, carga del callback e interrupciones que notifique el backend. La posición no compensa la latencia del dispositivo.
+
+### Comprobaciones
+
+| Comprobación | Resultado |
+| --- | --- |
+| `cargo fmt --all -- --check` | Correcto. |
+| `cargo check --workspace --locked --offline --jobs 1` | Correcto. |
+| `cargo clippy --workspace --all-targets --locked --offline --jobs 1 -- -D warnings` | Correcto. |
+| `cargo test --workspace --locked --offline --jobs 1` | Nueve pruebas automáticas sin hardware. Cubren reloj a 44,1 y 48 kHz, pausa, parada, vueltas de loop, conversión PCM, silencio y regresiones de interfaz. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | En WASAPI y auriculares Realtek, el callback entregó muestras estéreo `f32` y reportó niveles reales. Pasaron pausa, parada y reapertura a 44,1 y 48 kHz. |
+| Ventana nativa | Transporte disponible a 1366 × 768 y con la interfaz al 150 % en una ventana de 970 × 720. |
+
+WASAPI usó un búfer de 441 frames a 44,1 kHz y de 480 frames a 48 kHz al solicitar 256 frames. El valor es el informado por el dispositivo, sin inferir latencia de extremo a extremo. Se verificó la reapertura controlada cambiando la configuración del stream. La desconexión física queda pendiente de una prueba dedicada. Consulta [README.md](README.md#reproducir-el-tono-de-prueba) para reproducir el flujo.
+
 ## Batch 01 · Verificado en Windows
 
 - Ventana nativa con egui y eframe 0.38.1, renderer `wgpu` y soporte de accesibilidad AccessKit. Tema oscuro, wordmark propio, cabeceras compactas, cuadrícula y estados vacíos basados en el mockup.
@@ -44,4 +63,4 @@ La validación manual se puede repetir desde una consola nativa x64 siguiendo [R
 
 ## Siguiente batch
 
-Batch 02, pendiente de autorización. Introducirá la salida CPAL, el reloj de audio y la conexión del transporte a datos reales. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.
+Batch 03, pendiente de autorización. Introducirá primitivas DSP reutilizables con validación independiente del dispositivo. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.
