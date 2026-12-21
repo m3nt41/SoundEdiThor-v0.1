@@ -15,6 +15,11 @@
 
 La [guía de pads](README.md#tocar-kinetik-drums) permite repetir la prueba manual y comparar los tres bombos y el choke de hi-hats.
 
+### Prueba manual del usuario
+
+- En Realtek a 48 kHz con un búfer de 480 frames, el usuario observó alrededor de 12 % en **Load** al alternar bombo y caja y entre 20 y 35 % al disparar muchos pads casi a la vez. No oyó cortes durante la prueba. Son lecturas aproximadas de la carga del callback en ese momento. Se conservan como referencia para futuras mediciones de rendimiento.
+- Los hi-hats cerrado y abierto se perciben como futuristas y alejados de un plato acústico. El usuario también señaló la caja como otro sonido que le interesa pulir. Queda anotada la idea de explorar un kit más acústico después, con especial atención al ataque, al ruido filtrado y a las colas. El secuenciador de pasos sigue siendo el próximo batch.
+
 ## Batch 03 · Primitivas DSP verificadas
 
 - `soundedithor-dsp` reúne osciladores, LFO, ruido con semilla, ADSR y envolvente de pitch. Incluye filtros resonantes, bloqueador de DC, saturación, delay fraccionario, interpolación, rampas, gestión de ganancia y asignación de voces.
