@@ -38,6 +38,7 @@ fn workspace_shortcuts_preserve_collapsed_docks_through_editor_focus() {
         layout: LayoutPreferences::default(),
         version: "0.1.0",
         transport: None,
+        drums: drums::DrumPanel::default(),
     };
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
     key(&ctx, &mut workspace, Key::Num3, Modifiers::CTRL);
@@ -56,6 +57,7 @@ fn divider_resizes_with_pointer_and_focused_arrow_keys() {
         layout: LayoutPreferences::default(),
         version: "0.1.0",
         transport: None,
+        drums: drums::DrumPanel::default(),
     };
     let id = Id::unique(text::RESIZE_BROWSER);
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);

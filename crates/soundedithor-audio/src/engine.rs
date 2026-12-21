@@ -1,5 +1,6 @@
 use cpal::{FromSample, SizedSample};
 use soundedithor_dsp::{LinearRamp, Oscillator, Waveform, clip_sample, seconds_to_frames};
+use soundedithor_instruments::{DrumHit, DrumRack};
 use std::time::Instant;
 
 pub const MIN_BPM: u16 = 40;
@@ -74,7 +75,9 @@ pub(crate) struct Engine {
     click_frames: u32,
     beat_start: bool,
     gain: LinearRamp,
+    transport_level: LinearRamp,
     gain_frames: u32,
+    drums: DrumRack,
     load: f32,
 }
 
@@ -92,7 +95,9 @@ impl Engine {
             click_frames: (rate / 40).max(1),
             beat_start: true,
             gain: LinearRamp::new(0.0),
+            transport_level: LinearRamp::new(0.0),
             gain_frames: seconds_to_frames(0.008, rate).max(1),
+            drums: DrumRack::new(rate),
             load: 0.0,
         }
     }
@@ -103,7 +108,12 @@ impl Engine {
             self.frames = 0;
             self.ticks = 0;
             self.beat_start = true;
+            self.drums.stop();
         }
+    }
+
+    pub fn preview(&mut self, hit: DrumHit) {
+        self.drums.trigger(hit);
     }
 
     pub fn render<T: SizedSample + FromSample<f32>>(
@@ -114,8 +124,9 @@ impl Engine {
         start: Instant,
     ) -> Snapshot {
         let playing = self.state == Transport::Playing;
-        let gain_target = if playing { controls.gain } else { 0.0 };
-        self.gain.set_target(gain_target, self.gain_frames);
+        self.gain.set_target(controls.gain, self.gain_frames);
+        self.transport_level
+            .set_target(if playing { 1.0 } else { 0.0 }, self.gain_frames);
         let step = u64::from(controls.bpm);
         let loop_ticks = LOOP_BEATS * self.ticks_per_beat;
         let rate = self.rate as f32;
@@ -139,25 +150,30 @@ impl Engine {
                 self.click_level.set_target(0.0, self.click_frames);
             }
             let gain = self.gain.tick();
+            let transport_level = self.transport_level.tick();
             let click_level = self.click_level.value();
             self.click_level.tick();
             let mut sample = 0.0;
-            if gain > 0.0 {
+            if transport_level > 0.0 {
                 sample = self.tone.tick() * 0.12;
                 if click_level > 0.0 {
                     sample += self.click.tick() * click_level * click_level * 0.18;
                 }
-                sample *= gain;
+                sample *= transport_level;
             }
-            // The basic source is centered in the stereo bus. Extra device channels stay silent.
-            let (value, clipped) = clip_sample(sample);
-            clipping |= clipped;
-            for (channel, (peak, energy)) in peak.iter_mut().zip(energy.iter_mut()).enumerate() {
+            let stereo = self.drums.tick().map(|drum| (sample + drum) * gain);
+            let limited = stereo.map(clip_sample);
+            for (channel, (value, clipped)) in limited.into_iter().enumerate() {
+                clipping |= clipped;
+                let peak = &mut peak[channel];
                 *peak = peak.max(value.abs());
-                *energy += value * value;
-                if let Some(output) = frame.get_mut(channel) {
-                    *output = T::from_sample(value);
-                }
+                energy[channel] += value * value;
+            }
+            if channels == 1 {
+                frame[0] = T::from_sample(clip_sample((stereo[0] + stereo[1]) * 0.5).0);
+            } else {
+                frame[0] = T::from_sample(limited[0].0);
+                frame[1] = T::from_sample(limited[1].0);
             }
             frame
                 .iter_mut()

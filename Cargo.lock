@@ -2732,11 +2732,19 @@ dependencies = [
  "cpal",
  "rtrb",
  "soundedithor-dsp",
+ "soundedithor-instruments",
 ]
 
 [[package]]
 name = "soundedithor-dsp"
 version = "0.1.0"
+
+[[package]]
+name = "soundedithor-instruments"
+version = "0.1.0"
+dependencies = [
+ "soundedithor-dsp",
+]
 
 [[package]]
 name = "soundedithor-ui"
@@ -2745,6 +2753,7 @@ dependencies = [
  "eframe",
  "serde",
  "soundedithor-audio",
+ "soundedithor-instruments",
 ]
 
 [[package]]

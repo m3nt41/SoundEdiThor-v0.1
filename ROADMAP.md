@@ -8,7 +8,7 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 | 01 · Diseño e interfaz base · Completado | 00 | Ventana nativa, tema común, componentes iniciales y paneles redimensionables con preferencias. |
 | 02 · Audio básico · Completado | 01 | Salida CPAL en Windows, reloj por muestras, tono de prueba, transporte y lecturas reales. Verificadas la negociación a 44,1 y 48 kHz y la reapertura del dispositivo. |
 | 03 · Primitivas DSP · Completado | 02 | Primitivas DSP independientes, reutilizadas en el transporte. Pruebas de estabilidad, aliasing, timing, delay y asignación de voces. |
-| 04 · Kinetik Drums | 03 | Diez voces de batería generadas localmente, parámetros y choke de hi-hats. Verificar que las voces sean distinguibles y estables. |
+| 04 · Kinetik Drums · Completado | 03 | Diez sonidos procedurales distinguibles, pads con ratón y teclado, parámetros por pad y choke de hi-hats. Verificados a 44,1 y 48 kHz. |
 | 05 · Step Sequencer | 04 | Patrones editables de 16, 32 y 64 pasos, velocity, swing y edición sincronizada con el transporte. |
 | 06 · Sintetizadores y presets | 03, 05 | Sub Core 808 con legato/glide, Astra, Graphite, kits y catálogo editable. Audicionar diferencias tímbricas y nivel de salida. |
 | 07 · Piano Roll | 06 | Crear y transformar notas con snap, zoom y velocity, editar selección múltiple y previsualizar con teclado. Verificar liberación de notas al perder el foco. |

@@ -1,3 +1,4 @@
+mod drums;
 mod layout;
 mod text;
 mod theme;
@@ -34,6 +35,7 @@ pub struct Workspace {
     layout: LayoutPreferences,
     version: &'static str,
     transport: Option<transport::TransportPanel>,
+    drums: drums::DrumPanel,
 }
 
 impl Workspace {
@@ -45,6 +47,7 @@ impl Workspace {
             layout,
             version,
             transport: Some(transport::TransportPanel::new()),
+            drums: drums::DrumPanel::default(),
         }
     }
 
@@ -142,7 +145,7 @@ impl Workspace {
         let body = panel(
             ui,
             rect,
-            text::EDITOR,
+            text::KINETIK_DRUMS,
             PanelIcon::Editor,
             self.layout.editor_focused,
             |ui| {
@@ -161,7 +164,7 @@ impl Workspace {
                 }
             },
         );
-        widgets::empty(ui, body, PanelIcon::Editor, text::EDITOR_EMPTY);
+        self.drums.pads(ui, body, self.transport.as_mut());
     }
 
     fn docks(&mut self, ui: &mut Ui, bounds: Rect) {
@@ -183,7 +186,23 @@ impl Workspace {
             let mut relief = body;
             relief.min.y = relief.max.y - 200.0_f32.min(body.height() * 0.48);
             widgets::library_relief(ui.painter(), relief);
-            widgets::empty(ui, body, PanelIcon::Browser, text::LIBRARY_EMPTY);
+            let mut library = ui.new_child(
+                UiBuilder::new()
+                    .id_salt("instrument-library")
+                    .max_rect(body.shrink(theme::PAD)),
+            );
+            library.set_clip_rect(library.clip_rect().intersect(body));
+            if library
+                .add(
+                    Button::new(text::KINETIK_DRUMS)
+                        .wrap()
+                        .min_size(vec2(library.available_width(), 28.0)),
+                )
+                .on_hover_text(text::OPEN_PADS)
+                .clicked()
+            {
+                self.layout.editor_visible = true;
+            }
             widgets::divider(
                 ui,
                 browser,
@@ -201,7 +220,7 @@ impl Workspace {
                 false,
                 |_| {},
             );
-            widgets::empty(ui, body, PanelIcon::Inspector, text::INSPECTOR_EMPTY);
+            self.drums.inspector(ui, body);
             widgets::divider(
                 ui,
                 inspector,
@@ -254,6 +273,9 @@ impl Workspace {
         }
         bounds.min.y = content_top + theme::GAP;
         self.docks(ui, bounds);
+        if self.layout.editor_visible {
+            self.drums.keyboard(ui, self.transport.as_mut());
+        }
         if ui.ctx().zoom_factor() != self.layout.zoom_factor() {
             ui.ctx().set_zoom_factor(self.layout.zoom_factor());
         }

@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 04
+
+- Kinetik Drums con diez sonidos procedurales, 24 voces, velocidades, paneo y corte suave entre hi-hats.
+- Pads con ratón y teclado en el editor y ocho parámetros con restauración por pad en el inspector.
+- Previsualización estéreo por la salida CPAL con el transporte detenido.
+
 ### Batch 03
 
 - Crate DSP independiente con osciladores PolyBLEP para sierra y cuadrada, ruido reproducible, LFO, envolventes y suavizado por muestras.

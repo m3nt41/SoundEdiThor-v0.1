@@ -6,6 +6,7 @@ use eframe::egui::{
 use soundedithor_audio::{
     AudioOutput, Controls, MAX_BPM, MIN_BPM, OutputSettings, OutputStatus, Snapshot, Transport,
 };
+use soundedithor_instruments::DrumHit;
 
 use crate::{text, theme};
 
@@ -25,6 +26,10 @@ impl TransportPanel {
             controls: Controls::default(),
             notice: None,
         }
+    }
+
+    pub fn preview_drum(&mut self, hit: DrumHit) -> bool {
+        self.output.preview_drum(hit)
     }
 
     pub fn show(&mut self, parent: &mut Ui, rect: Rect) {

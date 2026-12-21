@@ -2,7 +2,7 @@
 
 ## Workspace
 
-`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos, componentes y transporte. `soundedithor-audio` contiene el reloj de muestras, el motor de prueba y la conexión a CPAL. `soundedithor-dsp` contiene las primitivas compartidas por el motor y los futuros sintetizadores.
+`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos, componentes y transporte. `soundedithor-audio` contiene el reloj de muestras, el motor y la conexión a CPAL. `soundedithor-dsp` contiene las primitivas compartidas y `soundedithor-instruments` implementa Kinetik Drums.
 
 Las preferencias de vista se serializan con Serde bajo `workspace_layout_v1` en el almacenamiento de eframe. Conservan medidas preferidas, visibilidad, orden lateral, expansión del editor y escala. La geometría efectiva se ajusta al viewport en cada frame y reserva espacio para el arreglo. Los futuros espacios de trabajo pueden reutilizar los mismos docks aplicando un conjunto distinto de preferencias.
 
@@ -22,7 +22,7 @@ Las preferencias de vista se serializan con Serde bajo `workspace_layout_v1` en 
 
 El motor de prueba procesa un bus estéreo `f32` y convierte PCM al formato de salida elegido por CPAL. El adaptador escribe en el primer par de canales o en el canal mono disponible. Conserva en silencio los canales adicionales. El hilo de gestión abre, detiene y crea dispositivos fuera del callback y de la UI. Detecta cambios del dispositivo predeterminado y reconstruye un stream invalidado. Cada apertura crea un transporte detenido, con colas nuevas y lecturas independientes.
 
-El callback consume órdenes de transporte en una cola SPSC acotada y lee los valores de BPM, loop, metrónomo y ganancia mediante atómicos. Publica snapshots pequeños en otra cola SPSC. Si el consumidor se retrasa, se descartan las nuevas lecturas hasta que vuelva a haber espacio. El callback no espera a la UI y el cambio de configuración se entrega al hilo de gestión mediante un canal acotado. La detección de dispositivo y la entrega del estado de conexión usan sincronización fuera del callback.
+El callback consume órdenes de transporte y golpes manuales en una cola SPSC acotada y lee los valores de BPM, loop, metrónomo y ganancia mediante atómicos. Publica snapshots pequeños en otra cola SPSC. Si el consumidor se retrasa, se descartan las nuevas lecturas hasta que vuelva a haber espacio. El callback no espera a la UI y el cambio de configuración se entrega al hilo de gestión mediante un canal acotado. La detección de dispositivo y la entrega del estado de conexión usan sincronización fuera del callback.
 
 El transporte cuenta frames procesados y acumula pulsos en enteros. Cada frame incrementa el acumulador por el BPM y cada pulso usa un denominador de frecuencia de muestreo por 60. Así conserva la fracción de pulso al cambiar el tempo o cruzar el loop y dispara el metrónomo en el frame correspondiente. La posición publicada corresponde a audio generado, sin compensar el búfer del dispositivo. La carga mide una media del tiempo de cómputo respecto a la duración del bloque. Las interrupciones se cuentan si CPAL las informa.
 
@@ -40,6 +40,12 @@ El transporte cuenta frames procesados y acumula pulsos en enteros. Cada frame i
 | `db_to_gain`, `gain_to_db`, `soft_clip`, `clip_sample` | Conversión de ganancia, saturación suave simétrica y límite de salida con aviso de pico. |
 
 La sierra y la cuadrada corrigen sus discontinuidades con PolyBLEP. El filtro resonante usa integración trapezoidal y limita el estado ante entradas o cambios de control extremos. Las fuentes y transformaciones mantienen su estado local y las operaciones por muestra trabajan con memoria ya preparada. [Interpolación polinómica y aliasing](https://mac.kaist.ac.kr/pubs/ValimakiPeknenNam-jasa2012.pdf) · [Modelo de filtro de variable de estado](https://cytomic.com/files/dsp/SvfLinearTrapAllOutputs.pdf)
+
+## Kinetik Drums
+
+`Drum` identifica los diez pads y `DrumParam` comparte los nombres, unidades y rangos entre el sintetizador y el inspector. Cada `DrumHit` lleva la velocidad y una copia de sus parámetros. El motor consume los golpes manuales al inicio del bloque y mezcla el bus estéreo de Kinetik bajo el control maestro. La ganancia de los pads funciona con el transporte detenido.
+
+`DrumRack` prepara 24 ranuras de voz fijas y procesa solo las que tienen señal o una cola activa. Los bombos y el tom usan caída de pitch, la caja combina tonos con ruido filtrado, las palmadas combinan ráfagas y los hi-hats y la percusión metálica usan bancos de osciladores. Cada voz aplica envolvente, tono, saturación y paneo. Los hi-hats comparten un grupo de choke y Stop acorta las colas activas. Si se reutiliza una ranura, se desvanece su último nivel mientras comienza la voz nueva. La asignación, el choke y la síntesis trabajan sobre memoria ya preparada.
 
 ## Grafo musical previsto
 

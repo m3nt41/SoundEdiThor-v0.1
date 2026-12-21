@@ -1,5 +1,20 @@
 # Estado del desarrollo
 
+## Batch 04 · Kinetik Drums verificado
+
+- Diez pads procedurales con 24 voces, velocidad, panorama, ocho parámetros por pad, restauración y choke de hi-hats. La UI permite dispararlos desde el editor con el ratón y con las teclas `1` a `0`.
+- Los golpes pasan por CPAL y el control maestro aunque el transporte esté detenido. Los parámetros se aplican al siguiente golpe y se conservan durante la sesión.
+- La captura aportada por el usuario al cierre del Batch 03 mostró en **Audio** una salida Realtek de 48 kHz, dos canales `f32`, 480 frames y cero interrupciones reportadas en ese momento. Se usó como referencia para la regresión del dispositivo.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo check --workspace --locked --offline --jobs 1` y Clippy con `-D warnings` | Correctos. |
+| `cargo test --workspace --locked --offline --jobs 1` | 29 pruebas sin hardware. Incluyen los diez pads a 44,1 y 48 kHz, diferencia entre formas de onda, límites de salida, parámetros, velocidad, panorama, choke, reutilización de voces y orden de teclas. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | Realtek/WASAPI recibió un golpe de Kinetik con panorama a la izquierda y el transporte detenido. También pasaron reproducción, pausa, parada y reapertura a 44,1 y 48 kHz. |
+| Ventana nativa | Diez pads e inspector visibles a 1366 × 768. Rejilla e inspector adaptados con desplazamiento vertical a 970 × 720 con escala al 150 %. |
+
+La [guía de pads](README.md#tocar-kinetik-drums) permite repetir la prueba manual y comparar los tres bombos y el choke de hi-hats.
+
 ## Batch 03 · Primitivas DSP verificadas
 
 - `soundedithor-dsp` reúne osciladores, LFO, ruido con semilla, ADSR y envolvente de pitch. Incluye filtros resonantes, bloqueador de DC, saturación, delay fraccionario, interpolación, rampas, gestión de ganancia y asignación de voces.
@@ -82,4 +97,4 @@ La validación manual se puede repetir desde una consola nativa x64 siguiendo [R
 
 ## Siguiente batch
 
-Batch 04, pendiente de autorización. Incorporará Kinetik Drums sobre las primitivas DSP. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.
+Batch 05, pendiente de autorización. Incorporará el secuenciador de pasos sobre Kinetik Drums. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.

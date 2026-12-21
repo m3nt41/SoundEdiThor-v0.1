@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
+use soundedithor_instruments::DrumHit;
 
 use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, Snapshot, Transport};
 
@@ -37,9 +38,14 @@ pub enum OutputStatus<'a> {
 }
 
 struct Session {
-    commands: Producer<Transport>,
+    commands: Producer<Command>,
     snapshots: Consumer<Snapshot>,
     info: OutputInfo,
+}
+
+enum Command {
+    Transport(Transport),
+    Preview(DrumHit),
 }
 
 enum Connection {
@@ -145,8 +151,16 @@ impl AudioOutput {
     }
 
     pub fn transport(&mut self, state: Transport) -> bool {
+        self.send(Command::Transport(state))
+    }
+
+    pub fn preview_drum(&mut self, hit: DrumHit) -> bool {
+        self.send(Command::Preview(hit))
+    }
+
+    fn send(&mut self, command: Command) -> bool {
         if let Connection::Ready(session) = &mut self.connection {
-            !session.commands.is_abandoned() && session.commands.push(state).is_ok()
+            !session.commands.is_abandoned() && session.commands.push(command).is_ok()
         } else {
             false
         }
@@ -350,7 +364,10 @@ fn build(
                     let start = Instant::now();
                     for _ in 0..COMMAND_CAPACITY {
                         let Ok(command) = incoming.pop() else { break };
-                        engine.command(command);
+                        match command {
+                            Command::Transport(state) => engine.command(state),
+                            Command::Preview(hit) => engine.preview(hit),
+                        }
                     }
                     let mut snapshot = engine.render(data, channels, controls.load(), start);
                     snapshot.xruns = callback_health.xruns.load(Relaxed);
@@ -434,6 +451,23 @@ mod tests {
         if let OutputStatus::Ready(info) = output.status() {
             println!("Default output: {info:?}");
         }
+        let drum = soundedithor_instruments::Drum::Classic808;
+        assert!(output.preview_drum(DrumHit {
+            drum,
+            params: soundedithor_instruments::DrumParams {
+                pan: -100.0,
+                ..drum.defaults()
+            },
+            velocity: 65,
+        }));
+        wait_for(&mut output, |output| output.snapshot().peak[0] > 0.0);
+        let preview = output.snapshot();
+        assert_eq!(preview.state, Transport::Stopped);
+        assert_eq!(preview.frames, 0);
+        assert_eq!(preview.peak[1], 0.0);
+        println!("Kinetik preview with transport stopped: {preview:?}");
+        assert!(output.transport(Transport::Stopped));
+        wait_for(&mut output, |output| output.snapshot().peak == [0.0; 2]);
         assert!(output.transport(Transport::Playing));
         wait_for(&mut output, |output| {
             output.snapshot().frames > 0 && output.snapshot().peak[0] > 0.0

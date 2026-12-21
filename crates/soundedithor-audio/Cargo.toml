@@ -8,3 +8,4 @@ publish.workspace = true
 cpal.workspace = true
 rtrb.workspace = true
 soundedithor-dsp = { path = "../soundedithor-dsp" }
+soundedithor-instruments = { path = "../soundedithor-instruments" }

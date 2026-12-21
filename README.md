@@ -1,6 +1,6 @@
 # SoundEdiThor
 
-Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. La ventana nativa contiene una distribución editable y un transporte conectado a la salida de audio de Windows.
+Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. La ventana nativa contiene una distribución editable, un transporte conectado a la salida de audio de Windows y la batería procedural **Kinetik Drums**.
 
 ## Compilar y ejecutar en Windows
 
@@ -14,6 +14,14 @@ cargo run --locked -p soundedithor-app
 Cargo descarga dependencias durante la primera compilación. Con la caché preparada puedes añadir `--offline`. La aplicación se ejecuta localmente. Cargo limita la compilación a dos trabajos y usa compilación incremental en desarrollo. Usa `--jobs 1` si necesitas reducir el consumo de memoria.
 
 Para consultar la versión desde la consola, ejecuta `cargo run --locked -p soundedithor-app -- --version`.
+
+## Tocar Kinetik Drums
+
+1. Elige **Kinetik Drums** en **Browser**. Haz clic en los pads o usa las teclas `1` a `0`. Puedes tocarlos con el transporte detenido. Si estás editando un valor, termina la edición o haz clic en un pad para volver al teclado de la batería.
+2. Ajusta **Velocity** en el editor y los ocho parámetros del pad seleccionado en **Inspector**. Los cambios se aplican al siguiente golpe. **Reset pad** restaura los ajustes originales del pad.
+3. Pulsa `7` para el hi-hat abierto e inmediatamente `6` para el cerrado. El cerrado corta la cola del abierto con un fundido breve. Prueba también `1`, `2` y `3` para comparar los tres bombos y `9` y `0` para oír el tom y la percusión metálica.
+
+En una ventana pequeña puedes ampliar el editor con **Expand editor** o desplazar la rejilla de pads. Usa **Master** para ajustar el nivel de escucha.
 
 ## Reproducir el tono de prueba
 
@@ -41,6 +49,8 @@ Los comandos de formato y análisis requieren los componentes `rustfmt` y `clipp
 Para probar el audio en Windows, abre la aplicación, pulsa **Play**, verifica el tono y el medidor y cambia el nivel maestro. Prueba **Pause**, **Stop**, el metrónomo y un ciclo de cuatro compases. Solicita las dos frecuencias y el búfer en **Audio** y comprueba la configuración aplicada. La prueba automatizada del dispositivo emite un tono breve a bajo nivel y se ejecuta por separado con `cargo test --locked -p soundedithor-audio device_smoke -- --ignored --nocapture`.
 
 Para validar las primitivas DSP sin abrir un dispositivo ni la ventana, ejecuta `cargo test --locked -p soundedithor-dsp`. Usa `cargo test --locked -p soundedithor-dsp --test aliasing -- --nocapture` para ver la medición de aliasing de sierra y cuadrada.
+
+Ejecuta `cargo test --locked -p soundedithor-instruments` para validar los diez sonidos sin hardware. La prueba `device_smoke` también verifica un golpe de Kinetik con panorama a la izquierda y el transporte detenido.
 
 ## Documentación
 
