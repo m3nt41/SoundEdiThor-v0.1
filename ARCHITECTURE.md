@@ -2,7 +2,7 @@
 
 ## Workspace
 
-`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos, componentes y transporte. `soundedithor-audio` contiene el reloj de muestras, el motor de prueba y la conexión a CPAL. Los demás módulos se separarán cuando cuenten con código y consumidores reales.
+`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos, componentes y transporte. `soundedithor-audio` contiene el reloj de muestras, el motor de prueba y la conexión a CPAL. `soundedithor-dsp` contiene las primitivas compartidas por el motor y los futuros sintetizadores.
 
 Las preferencias de vista se serializan con Serde bajo `workspace_layout_v1` en el almacenamiento de eframe. Conservan medidas preferidas, visibilidad, orden lateral, expansión del editor y escala. La geometría efectiva se ajusta al viewport en cada frame y reserva espacio para el arreglo. Los futuros espacios de trabajo pueden reutilizar los mismos docks aplicando un conjunto distinto de preferencias.
 
@@ -26,7 +26,22 @@ El callback consume órdenes de transporte en una cola SPSC acotada y lee los va
 
 El transporte cuenta frames procesados y acumula pulsos en enteros. Cada frame incrementa el acumulador por el BPM y cada pulso usa un denominador de frecuencia de muestreo por 60. Así conserva la fracción de pulso al cambiar el tempo o cruzar el loop y dispara el metrónomo en el frame correspondiente. La posición publicada corresponde a audio generado, sin compensar el búfer del dispositivo. La carga mide una media del tiempo de cómputo respecto a la duración del bloque. Las interrupciones se cuentan si CPAL las informa.
 
-### Diseño previsto para el grafo musical
+## Primitivas DSP
+
+`soundedithor-dsp` procesa muestras `f32` y se prueba sin CPAL ni egui. El tono de prueba y el metrónomo usan `Oscillator`, `LinearRamp` y `clip_sample` en la ruta de reproducción existente.
+
+| Componente | Contrato de procesamiento |
+| --- | --- |
+| `Oscillator`, `Lfo`, `WhiteNoise` | Seno, triángulo, sierra y cuadrada. La fase se conserva al cambiar frecuencia. El LFO entrega modulación bipolar con profundidad configurable y el ruido se puede reproducir a partir de una semilla. |
+| `LinearRamp`, `Adsr`, `PitchEnvelope` | Transiciones contadas en muestras, ataque desde el nivel actual y caída de pitch en semitonos. Configurar un objetivo de rampa repetido conserva su avance. |
+| `StateVariableFilter`, `DcBlocker` | Paso bajo, banda y alto con Q y corte acotados, y eliminación de DC en un bus de audio. Los estados pequeños se llevan a cero. |
+| `DelayLine`, `lerp` | Almacenamiento circular de tamaño fijo y lecturas fraccionarias por interpolación lineal. Reserva y limpia delays largos fuera del callback. |
+| `VoiceAllocator` | Capacidad fijada al crear el pool. Prefiere ranuras libres, luego la voz liberada más antigua y, al final, la activa más antigua. Los identificadores de una asignación anterior se rechazan al reutilizar su ranura. |
+| `db_to_gain`, `gain_to_db`, `soft_clip`, `clip_sample` | Conversión de ganancia, saturación suave simétrica y límite de salida con aviso de pico. |
+
+La sierra y la cuadrada corrigen sus discontinuidades con PolyBLEP. El filtro resonante usa integración trapezoidal y limita el estado ante entradas o cambios de control extremos. Las fuentes y transformaciones mantienen su estado local y las operaciones por muestra trabajan con memoria ya preparada. [Interpolación polinómica y aliasing](https://mac.kaist.ac.kr/pubs/ValimakiPeknenNam-jasa2012.pdf) · [Modelo de filtro de variable de estado](https://cytomic.com/files/dsp/SvfLinearTrapAllOutputs.pdf)
+
+## Grafo musical previsto
 
 La UI edita un modelo de proyecto y envía cambios al motor mediante colas SPSC acotadas. La preparación de grafos, buffers de delay y representaciones de secuencias ocurre fuera del callback. Para cambiar el grafo, el callback recibe una instancia preparada en un límite de bloque y devuelve la anterior para su liberación fuera del hilo de audio. La capacidad de la cola de devolución se reserva antes de publicar cada recambio. El productor gestiona la saturación de colas y conserva una ruta para cancelar voces activas.
 

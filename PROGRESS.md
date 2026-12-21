@@ -1,5 +1,24 @@
 # Estado del desarrollo
 
+## Batch 03 · Primitivas DSP verificadas
+
+- `soundedithor-dsp` reúne osciladores, LFO, ruido con semilla, ADSR y envolvente de pitch. Incluye filtros resonantes, bloqueador de DC, saturación, delay fraccionario, interpolación, rampas, gestión de ganancia y asignación de voces.
+- El tono de prueba y el metrónomo usan los osciladores y rampas compartidos en el callback de reproducción. La ganancia maestra conserva continuidad al retomar una transición.
+
+### Comprobaciones
+
+| Comprobación | Resultado |
+| --- | --- |
+| `cargo fmt --all -- --check` | Correcto. |
+| `cargo check --workspace --locked --offline --jobs 1` | Correcto. |
+| `cargo clippy --workspace --all-targets --locked --offline --jobs 1 -- -D warnings` | Correcto. |
+| `cargo test --workspace --locked --offline --jobs 1` | 24 pruebas sin hardware. Incluyen 15 de DSP para estabilidad, respuesta del filtro, tiempos de envolvente, retraso, ruido, voces y aliasing. |
+| `cargo test --locked --offline -p soundedithor-dsp --test aliasing -- --nocapture` | En 12 casos en total a 44,1 y 48 kHz, la sierra redujo el residuo de 10,85 a 18,02 dB y la cuadrada de 14,10 a 29,40 dB frente a las ondas sin corrección. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | El motor integrado produjo muestras estéreo con Realtek/WASAPI. Pasaron pausa, parada y reapertura a 44,1 y 48 kHz. |
+| Ejecutable de Windows | Compiló y mostró `SoundEdiThor 0.1.0`. La ventana abrió con el transporte habilitado a 1366 × 768 y a 970 × 720 con la interfaz al 150 %. |
+
+La prueba de aliasing usa 1024 muestras coherentes por caso y compara la fracción de potencia AC que queda fuera de los armónicos previstos. Mide las componentes plegadas que se distinguen de esos armónicos. La [guía de validación](README.md#validación) incluye los comandos para repetirla.
+
 ## Batch 02 · Audio básico verificado en Windows
 
 - El transporte reproduce un tono de 220 Hz y un metrónomo opcional. La posición sigue las muestras procesadas. Play, Pause, Stop, tempo, región de loop de cuatro compases y ganancia maestra actúan sobre el motor.
@@ -63,4 +82,4 @@ La validación manual se puede repetir desde una consola nativa x64 siguiendo [R
 
 ## Siguiente batch
 
-Batch 03, pendiente de autorización. Introducirá primitivas DSP reutilizables con validación independiente del dispositivo. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.
+Batch 04, pendiente de autorización. Incorporará Kinetik Drums sobre las primitivas DSP. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.

@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 03
+
+- Crate DSP independiente con osciladores PolyBLEP para sierra y cuadrada, ruido reproducible, LFO, envolventes y suavizado por muestras.
+- Filtro resonante y bloqueador de DC, saturación, conversión de ganancia, delay fraccionario y asignación de voces con identificadores por asignación.
+- El tono de prueba y el metrónomo reutilizan los osciladores y rampas DSP.
+
 ### Batch 02
 
 - Salida de audio CPAL con negociación de frecuencia, formato, canales y búfer. Reconexión por cambios del dispositivo predeterminado o errores del stream.

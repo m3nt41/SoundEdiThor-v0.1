@@ -2731,7 +2731,12 @@ version = "0.1.0"
 dependencies = [
  "cpal",
  "rtrb",
+ "soundedithor-dsp",
 ]
+
+[[package]]
+name = "soundedithor-dsp"
+version = "0.1.0"
 
 [[package]]
 name = "soundedithor-ui"

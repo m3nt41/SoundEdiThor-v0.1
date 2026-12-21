@@ -40,6 +40,8 @@ Los comandos de formato y análisis requieren los componentes `rustfmt` y `clipp
 
 Para probar el audio en Windows, abre la aplicación, pulsa **Play**, verifica el tono y el medidor y cambia el nivel maestro. Prueba **Pause**, **Stop**, el metrónomo y un ciclo de cuatro compases. Solicita las dos frecuencias y el búfer en **Audio** y comprueba la configuración aplicada. La prueba automatizada del dispositivo emite un tono breve a bajo nivel y se ejecuta por separado con `cargo test --locked -p soundedithor-audio device_smoke -- --ignored --nocapture`.
 
+Para validar las primitivas DSP sin abrir un dispositivo ni la ventana, ejecuta `cargo test --locked -p soundedithor-dsp`. Usa `cargo test --locked -p soundedithor-dsp --test aliasing -- --nocapture` para ver la medición de aliasing de sierra y cuadrada.
+
 ## Documentación
 
 - [Especificación maestra](MASTER_SPEC.md)

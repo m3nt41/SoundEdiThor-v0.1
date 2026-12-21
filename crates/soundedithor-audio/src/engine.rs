@@ -1,5 +1,5 @@
 use cpal::{FromSample, SizedSample};
-use std::f32::consts::TAU;
+use soundedithor_dsp::{LinearRamp, Oscillator, Waveform, clip_sample, seconds_to_frames};
 use std::time::Instant;
 
 pub const MIN_BPM: u16 = 40;
@@ -68,13 +68,13 @@ pub(crate) struct Engine {
     ticks: u64,
     frames: u64,
     state: Transport,
-    tone_phase: f32,
-    click_phase: f32,
-    click_hz: f32,
-    click_remaining: u32,
+    tone: Oscillator,
+    click: Oscillator,
+    click_level: LinearRamp,
+    click_frames: u32,
     beat_start: bool,
-    gain: f32,
-    gain_step: f32,
+    gain: LinearRamp,
+    gain_frames: u32,
     load: f32,
 }
 
@@ -86,13 +86,13 @@ impl Engine {
             ticks: 0,
             frames: 0,
             state: Transport::Stopped,
-            tone_phase: 0.0,
-            click_phase: 0.0,
-            click_hz: 0.0,
-            click_remaining: 0,
+            tone: Oscillator::new(rate, Waveform::Sine, 220.0),
+            click: Oscillator::new(rate, Waveform::Sine, 1000.0),
+            click_level: LinearRamp::new(0.0),
+            click_frames: (rate / 40).max(1),
             beat_start: true,
-            gain: 0.0,
-            gain_step: (1.0 / (rate as f32 * 0.008)).min(1.0),
+            gain: LinearRamp::new(0.0),
+            gain_frames: seconds_to_frames(0.008, rate).max(1),
             load: 0.0,
         }
     }
@@ -115,9 +115,9 @@ impl Engine {
     ) -> Snapshot {
         let playing = self.state == Transport::Playing;
         let gain_target = if playing { controls.gain } else { 0.0 };
+        self.gain.set_target(gain_target, self.gain_frames);
         let step = u64::from(controls.bpm);
         let loop_ticks = LOOP_BEATS * self.ticks_per_beat;
-        let click_length = (self.rate / 40).max(1);
         let rate = self.rate as f32;
         let mut peak = [0.0_f32; 2];
         let mut energy = [0.0; 2];
@@ -132,29 +132,27 @@ impl Engine {
         for frame in &mut buffer {
             if playing && self.beat_start && controls.metronome {
                 let downbeat = (self.ticks / self.ticks_per_beat).is_multiple_of(BEATS_PER_BAR);
-                self.click_hz = if downbeat { 1500.0 } else { 1000.0 };
-                self.click_remaining = click_length;
-                self.click_phase = 0.0;
+                self.click
+                    .set_frequency(if downbeat { 1500.0 } else { 1000.0 });
+                self.click.reset_phase(0.0);
+                self.click_level.reset(1.0);
+                self.click_level.set_target(0.0, self.click_frames);
             }
-            self.gain += (gain_target - self.gain).clamp(-self.gain_step, self.gain_step);
+            let gain = self.gain.tick();
+            let click_level = self.click_level.value();
+            self.click_level.tick();
             let mut sample = 0.0;
-            if self.gain > 0.0 {
-                sample = (TAU * self.tone_phase).sin() * 0.12;
-                advance_phase(&mut self.tone_phase, 220.0 / rate);
-                if self.click_remaining > 0 {
-                    let envelope = self.click_remaining as f32 / click_length as f32;
-                    sample += (TAU * self.click_phase).sin() * envelope.powi(2) * 0.18;
-                    advance_phase(&mut self.click_phase, self.click_hz / rate);
+            if gain > 0.0 {
+                sample = self.tone.tick() * 0.12;
+                if click_level > 0.0 {
+                    sample += self.click.tick() * click_level * click_level * 0.18;
                 }
-                sample *= self.gain;
+                sample *= gain;
             }
-            self.click_remaining = self.click_remaining.saturating_sub(1);
             // The basic source is centered in the stereo bus. Extra device channels stay silent.
-            let stereo = [sample, sample];
+            let (value, clipped) = clip_sample(sample);
+            clipping |= clipped;
             for (channel, (peak, energy)) in peak.iter_mut().zip(energy.iter_mut()).enumerate() {
-                let sample = stereo[channel];
-                clipping |= sample.abs() >= 1.0;
-                let value = sample.clamp(-1.0, 1.0);
                 *peak = peak.max(value.abs());
                 *energy += value * value;
                 if let Some(output) = frame.get_mut(channel) {
@@ -196,11 +194,6 @@ impl Engine {
             xruns: 0,
         }
     }
-}
-
-fn advance_phase(phase: &mut f32, step: f32) {
-    *phase += step;
-    *phase -= phase.floor();
 }
 
 #[cfg(test)]
