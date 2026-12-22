@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 07
+
+- Piano Roll de cuatro compases con teclado vertical, edición de notas y velocity, selección múltiple, copiar, pegar, duplicar y cuantizar.
+- Snap regulable, zoom por eje, desplazamiento y previsualización con ratón o teclado del ordenador.
+- Reproducción de la melodía con los sintetizadores nativos y el reloj del secuenciador de batería.
+
 ### Ajustes del secuenciador tras el Batch 06
 
 - Clic derecho para borrar pasos y `Shift` + clic para editar velocity. El menú Manage permite vaciar el patrón y deshacer el borrado.

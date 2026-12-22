@@ -63,6 +63,14 @@ La UI publica una copia de longitud fija del patrón y los parámetros de Kineti
 
 El reloj del patrón deriva los pasos del mismo acumulador que usa el transporte. El swing desplaza las semicorcheas alternas. En cada cruce se disparan las voces que corresponden a los pasos activos y a los flags de mute y solo. La lectura del paso actual acompaña al identificador del patrón en la telemetría. Pause conserva la posición, Stop la reinicia y los patrones se repiten según su longitud con el transporte en marcha.
 
+## Piano Roll
+
+`PianoPattern` contiene notas con ID estable, altura, velocity, inicio y duración, con una resolución de 960 ticks por negra. El editor prepara hasta 512 gates para 256 notas y publica una copia de tamaño fijo en una cola SPSC de cuatro entradas. Al llenar la cola, la UI retiene la última edición. Tras reconectar, vuelve a publicar el patrón de sesión.
+
+`PianoClock` compara el siguiente gate con el reloj por muestras del transporte. El patrón se repite cada cuatro compases. Las notas que llegan al final liberan su gate al comenzar la vuelta. Si el usuario reanuda desde mitad de una nota o edita el patrón durante Play, el motor vuelve a activar las notas que abarcan el cursor. El callback publica la posición local para dibujar el cursor del editor.
+
+El patrón toca en una instancia preasignada de los sintetizadores, separada de las voces manuales. Otra instancia reproduce la escucha breve del teclado vertical y de las notas editadas. Cada una libera sus voces por su propio camino y las tres se mezclan en el maestro. El teclado del ordenador conserva el mecanismo de liberación al perder el foco.
+
 ## Grafo musical previsto
 
 La UI edita un modelo de proyecto y envía cambios al motor mediante colas SPSC acotadas. La preparación de grafos, buffers de delay y representaciones de secuencias ocurre fuera del callback. Para cambiar el grafo, el callback recibe una instancia preparada en un límite de bloque y devuelve la anterior para su liberación fuera del hilo de audio. La capacidad de la cola de devolución se reserva antes de publicar cada recambio. El productor gestiona la saturación de colas y conserva una ruta para cancelar voces activas.

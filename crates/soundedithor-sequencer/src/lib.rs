@@ -1,5 +1,11 @@
 use soundedithor_instruments::{Drum, DrumHit, DrumParams};
 
+mod piano;
+pub use piano::{
+    MAX_NOTES, NoteGate, NoteId, PIANO_TICKS, PPQ, PianoClock, PianoNote, PianoPattern,
+    PianoPlayback,
+};
+
 const MAX_STEPS: usize = 64;
 pub const MAX_SWING: u8 = 75;
 

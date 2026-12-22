@@ -6,8 +6,8 @@ use eframe::egui::{
 use soundedithor_audio::{
     AudioOutput, Controls, MAX_BPM, MIN_BPM, OutputSettings, OutputStatus, Snapshot, Transport,
 };
-use soundedithor_instruments::{DrumHit, SynthEvent};
-use soundedithor_sequencer::PatternPlayback;
+use soundedithor_instruments::{DrumHit, SynthEvent, SynthKind, SynthPatch};
+use soundedithor_sequencer::{PatternPlayback, PianoPlayback};
 
 use crate::{text, theme};
 
@@ -39,6 +39,14 @@ impl TransportPanel {
         self.output.synth_event(event)
     }
 
+    pub fn audition(&mut self, kind: SynthKind, patch: SynthPatch, note: u8, velocity: u8) {
+        if self.output.audition(kind, patch, note, velocity) {
+            self.notice = None;
+        } else {
+            self.notice = Some(text::DRUM_BUSY);
+        }
+    }
+
     pub fn snapshot(&self) -> Snapshot {
         self.output.snapshot()
     }
@@ -47,10 +55,17 @@ impl TransportPanel {
         self.test_tone
     }
 
-    pub fn show(&mut self, parent: &mut Ui, rect: Rect, pattern: PatternPlayback) {
+    pub fn show(
+        &mut self,
+        parent: &mut Ui,
+        rect: Rect,
+        pattern: PatternPlayback,
+        piano: &PianoPlayback,
+    ) {
         self.output.update();
         self.output
             .set_pattern((!self.test_tone).then_some(pattern));
+        self.output.set_piano((!self.test_tone).then_some(piano));
         let snapshot = self.output.snapshot();
         let ready = matches!(self.output.status(), OutputStatus::Ready(_));
         let playing = snapshot.state == Transport::Playing;

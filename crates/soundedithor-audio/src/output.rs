@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
-use soundedithor_instruments::{DrumHit, SynthEvent};
-use soundedithor_sequencer::PatternPlayback;
+use soundedithor_instruments::{DrumHit, SynthEvent, SynthKind, SynthPatch};
+use soundedithor_sequencer::{PatternPlayback, PianoPlayback};
 
 use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, Snapshot, Transport};
 
@@ -42,6 +42,7 @@ pub enum OutputStatus<'a> {
 struct Session {
     commands: Producer<Command>,
     patterns: Producer<Option<PatternPlayback>>,
+    scores: Producer<Option<PianoPlayback>>,
     snapshots: Consumer<Snapshot>,
     info: OutputInfo,
     health: Arc<Health>,
@@ -51,6 +52,7 @@ enum Command {
     Transport(Transport),
     Preview(DrumHit),
     Synth(SynthEvent),
+    Audition(SynthKind, SynthPatch, u8, u8),
 }
 
 enum Connection {
@@ -95,6 +97,8 @@ pub struct AudioOutput {
     snapshot: Snapshot,
     pattern: Option<PatternPlayback>,
     pattern_dirty: bool,
+    piano: Option<PianoPlayback>,
+    piano_dirty: bool,
 }
 
 impl AudioOutput {
@@ -119,6 +123,8 @@ impl AudioOutput {
             snapshot: Snapshot::default(),
             pattern: None,
             pattern_dirty: false,
+            piano: None,
+            piano_dirty: false,
         }
     }
 
@@ -129,8 +135,10 @@ impl AudioOutput {
             self.connection = connection;
             self.snapshot = Snapshot::default();
             self.pattern_dirty |= self.pattern.is_some();
+            self.piano_dirty |= self.piano.is_some();
         }
         self.flush_pattern();
+        self.flush_piano();
         if let Connection::Ready(session) = &mut self.connection {
             let mut peak = [0.0_f32; 2];
             let mut clipping = false;
@@ -162,7 +170,7 @@ impl AudioOutput {
     }
 
     pub fn transport(&mut self, state: Transport) -> bool {
-        if state == Transport::Playing && !self.flush_pattern() {
+        if state == Transport::Playing && !(self.flush_pattern() & self.flush_piano()) {
             return false;
         }
         self.send(Command::Transport(state))
@@ -183,6 +191,27 @@ impl AudioOutput {
             self.pattern_dirty = session.patterns.push(self.pattern.clone()).is_err();
         }
         !self.pattern_dirty
+    }
+
+    pub fn set_piano(&mut self, piano: Option<&PianoPlayback>) {
+        if self.piano.as_ref() != piano {
+            self.piano = piano.cloned();
+            self.piano_dirty = true;
+        }
+        self.flush_piano();
+    }
+
+    fn flush_piano(&mut self) -> bool {
+        if self.piano_dirty
+            && let Connection::Ready(session) = &mut self.connection
+        {
+            self.piano_dirty = session.scores.push(self.piano.clone()).is_err();
+        }
+        !self.piano_dirty
+    }
+
+    pub fn audition(&mut self, kind: SynthKind, patch: SynthPatch, note: u8, velocity: u8) -> bool {
+        self.send(Command::Audition(kind, patch, note, velocity))
     }
 
     pub fn preview_drum(&mut self, hit: DrumHit) -> bool {
@@ -385,6 +414,7 @@ fn build(
 ) -> Result<(ActiveStream, Session), String> {
     let (commands, mut incoming) = RingBuffer::new(COMMAND_CAPACITY);
     let (patterns, mut incoming_patterns) = RingBuffer::new(PATTERN_CAPACITY);
+    let (scores, mut incoming_scores) = RingBuffer::new(PATTERN_CAPACITY);
     let (mut telemetry, snapshots) = RingBuffer::new(SNAPSHOT_CAPACITY);
     let health = Arc::new(Health::default());
     let callback_health = Arc::clone(&health);
@@ -412,6 +442,9 @@ fn build(
                             Command::Transport(state) => engine.command(state),
                             Command::Preview(hit) => engine.preview(hit),
                             Command::Synth(event) => engine.synth_event(event),
+                            Command::Audition(kind, patch, note, velocity) => {
+                                engine.audition(kind, patch, note, velocity)
+                            }
                         }
                     }
                     if callback_health.release_synth.swap(false, Relaxed) {
@@ -426,6 +459,16 @@ fn build(
                     }
                     if let Some(pattern) = latest {
                         engine.set_pattern(pattern);
+                    }
+                    let mut latest_score = None;
+                    for _ in 0..PATTERN_CAPACITY {
+                        let Ok(piano) = incoming_scores.pop() else {
+                            break;
+                        };
+                        latest_score = Some(piano);
+                    }
+                    if let Some(piano) = latest_score {
+                        engine.set_piano(piano);
                     }
                     let mut snapshot = engine.render(data, channels, controls.load(), start);
                     snapshot.xruns = callback_health.xruns.load(Relaxed);
@@ -473,6 +516,7 @@ fn build(
         Session {
             commands,
             patterns,
+            scores,
             snapshots,
             info,
             health,
@@ -602,6 +646,32 @@ mod tests {
                 assert!(output.synth_event(SynthEvent::Off { kind, note }));
                 wait_for(&mut output, |output| output.snapshot().peak == [0.0; 2]);
             }
+            use soundedithor_sequencer::{PPQ, PianoPattern};
+            let kind = SynthKind::Astra;
+            let PresetValue::Synth { mut patch, .. } = factory_presets(Some(kind))[0].value else {
+                panic!("expected a synth preset");
+            };
+            patch.set(SynthParam::Release, 45.0);
+            assert!(output.audition(kind, patch, 64, 70));
+            wait_for(&mut output, |output| output.snapshot().peak[1] > 0.0001);
+            assert_eq!(output.snapshot().state, Transport::Stopped);
+            wait_for(&mut output, |output| output.snapshot().peak == [0.0; 2]);
+            let mut melody = PianoPattern::default();
+            melody.insert(60, PPQ / 4, PPQ, 70).unwrap();
+            let score = melody.compile(kind, patch);
+            output.set_piano(Some(&score));
+            assert!(output.transport(Transport::Playing));
+            wait_for(&mut output, |output| {
+                let snapshot = output.snapshot();
+                snapshot.piano_tick >= PPQ / 4 && snapshot.peak[1] > 0.0001
+            });
+            println!("Piano roll on {rate} Hz request: {:?}", output.snapshot());
+            assert!(output.transport(Transport::Stopped));
+            output.set_piano(None);
+            wait_for(&mut output, |output| {
+                let snapshot = output.snapshot();
+                snapshot.state == Transport::Stopped && snapshot.peak == [0.0; 2]
+            });
         }
     }
 }

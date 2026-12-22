@@ -1,10 +1,25 @@
 # Estado del desarrollo
 
+## Batch 07 · Piano Roll verificado
+
+- Patrón melódico de cuatro compases con hasta 256 notas, editadas con una resolución de 960 ticks por negra. El editor incluye teclado vertical, selección múltiple, operaciones de notas, velocity, snap y zoom por eje.
+- La melodía se reproduce junto a Kinetik Drums. Cambiar de sintetizador conserva las notas y cambia el timbre. El patrón se conserva durante la sesión. El arreglo, el guardado y la captura de interpretación tienen sus propios batches.
+- La [guía del Piano Roll](README.md#crear-una-melodía-en-piano-roll) describe una prueba manual de edición, previsualización, sincronía y liberación al perder el foco.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Formato, `cargo check`, Clippy con `-D warnings` y compilación de Windows | Correctos. El ejecutable muestra `SoundEdiThor 0.1.0`. |
+| `cargo test --workspace --locked --offline --jobs 1` | 49 pruebas sin hardware. Incluyen arrastre, borrado, selección múltiple, portapapeles, IDs, velocity, liberación al perder el foco y sincronía al pausar y repetir. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | Realtek/WASAPI produjo señal de la melodía con el patrón de batería y previsualizó notas con el transporte detenido a 44,1 y 48 kHz. Las lecturas de la melodía mostraron cero interrupciones reportadas y cero clipping. |
+| Ventana nativa | Cuadrícula visible a 1366 × 768 y a 970 × 720 con escala de interfaz al 150 %. Se comprobaron el menú **Controls** y la expansión del editor. Las ventanas de prueba se cerraron. |
+
 ## Ajustes del secuenciador tras el Batch 06
 
 Se incorporó el clic derecho para borrar un paso y `Shift` + clic para editar velocity. **Manage → Clear all steps** vacía el patrón actual con una opción de deshacer. **New blank pattern** y **New from starter beat** crean patrones independientes. Una marca sobre la rejilla indica el paso actual y, cuando el tono de diagnóstico está activo, el editor indica cómo volver a reproducir el patrón.
 
 Pasaron formato, `cargo check`, Clippy con `-D warnings` y 42 pruebas sin hardware. Las nuevas pruebas simulan los clics y cubren el borrado, la recuperación de pasos ocultos y la creación de una copia del ritmo inicial. Windows impidió sustituir el binario habitual, por lo que se verificó `soundedithor-sequencer.exe` a partir del ejecutable recién enlazado.
+
+El usuario probó los ajustes del secuenciador y el glide del 808 antes del Batch 07 e indicó que ambos funcionaron bien.
 
 ## Batch 06 · Sintetizadores y presets verificados
 

@@ -14,6 +14,12 @@ pub enum SynthEvent {
         patch: SynthPatch,
         note: u8,
     },
+    OnVelocity {
+        kind: SynthKind,
+        patch: SynthPatch,
+        note: u8,
+        velocity: u8,
+    },
     Off {
         kind: SynthKind,
         note: u8,
@@ -27,7 +33,7 @@ pub struct SynthRack {
     slots: [Slot; VOICES],
     active: u16,
     kind: Option<SynthKind>,
-    held_bass: [u8; 128],
+    held_bass: [(u8, u8); 128],
     held_count: usize,
     bass_patch: SynthPatch,
     last_note: Option<u8>,
@@ -42,7 +48,7 @@ impl SynthRack {
             slots: std::array::from_fn(|_| Slot::new(rate)),
             active: 0,
             kind: None,
-            held_bass: [0; 128],
+            held_bass: [(0, 0); 128],
             held_count: 0,
             bass_patch: SynthPatch::default(),
             last_note: None,
@@ -53,30 +59,41 @@ impl SynthRack {
 
     pub fn event(&mut self, event: SynthEvent) {
         match event {
-            SynthEvent::On { kind, patch, note } => self.note_on(kind, patch, note.min(127)),
+            SynthEvent::On { kind, patch, note } => self.note_on(kind, patch, note.min(127), 127),
+            SynthEvent::OnVelocity {
+                kind,
+                patch,
+                note,
+                velocity,
+            } => {
+                self.note_on(kind, patch, note.min(127), velocity.clamp(1, 127));
+            }
             SynthEvent::Off { kind, note } if self.kind == Some(kind) => self.note_off(kind, note),
             SynthEvent::Off { .. } => {}
             SynthEvent::ReleaseAll => self.release_all(),
         }
     }
 
-    fn note_on(&mut self, kind: SynthKind, patch: SynthPatch, note: u8) {
+    fn note_on(&mut self, kind: SynthKind, patch: SynthPatch, note: u8, velocity: u8) {
         if self.kind != Some(kind) {
             self.release_all();
             self.kind = Some(kind);
         }
         if kind == SynthKind::Bass {
-            if self.held_bass[..self.held_count].contains(&note) {
+            if self.held_bass[..self.held_count]
+                .iter()
+                .any(|held| held.0 == note)
+            {
                 return;
             }
             let legato = self.held_count > 0 && self.slots[0].voice.active_gate();
-            self.held_bass[self.held_count] = note;
+            self.held_bass[self.held_count] = (note, velocity);
             self.held_count += 1;
             self.bass_patch = patch;
             if legato {
-                self.slots[0].voice.retarget(note, patch, true);
+                self.slots[0].voice.retarget(note, patch, velocity);
             } else {
-                self.spawn(kind, patch, note, 1);
+                self.spawn(kind, patch, note, velocity, 1);
             }
         } else {
             let limit = patch.get(P::Polyphony) as usize;
@@ -86,12 +103,12 @@ impl SynthRack {
                     self.release(index);
                 }
             }
-            self.spawn(kind, patch, note, limit);
+            self.spawn(kind, patch, note, velocity, limit);
         }
         self.last_note = Some(note);
     }
 
-    fn spawn(&mut self, kind: SynthKind, patch: SynthPatch, note: u8, limit: usize) {
+    fn spawn(&mut self, kind: SynthKind, patch: SynthPatch, note: u8, velocity: u8, limit: usize) {
         let Some(id) = self.voices.allocate_up_to(limit) else {
             return;
         };
@@ -107,6 +124,7 @@ impl SynthRack {
         self.seed = self.seed.wrapping_add(0x9E37_79B9);
         slot.voice
             .start(kind, patch, note, self.last_note, self.seed);
+        slot.voice.velocity.reset(f32::from(velocity) / 127.0);
         slot.id = Some(id);
         self.active |= 1 << id.slot();
     }
@@ -115,7 +133,7 @@ impl SynthRack {
         if kind == SynthKind::Bass {
             let Some(index) = self.held_bass[..self.held_count]
                 .iter()
-                .position(|&value| value == note)
+                .position(|held| held.0 == note)
             else {
                 return;
             };
@@ -129,13 +147,13 @@ impl SynthRack {
                 self.release(0);
                 self.last_note = None;
             } else {
-                let previous = self.held_bass[self.held_count - 1];
+                let (previous, velocity) = self.held_bass[self.held_count - 1];
                 if self.slots[0].id.is_some() {
                     self.slots[0]
                         .voice
-                        .retarget(previous, self.bass_patch, true);
+                        .retarget(previous, self.bass_patch, velocity);
                 } else {
-                    self.spawn(kind, self.bass_patch, previous, 1);
+                    self.spawn(kind, self.bass_patch, previous, velocity, 1);
                 }
                 self.last_note = Some(previous);
             }
@@ -235,6 +253,7 @@ struct Voice {
     tune_b: f32,
     drive: f32,
     gain: f32,
+    velocity: LinearRamp,
     hold: u32,
     elapsed: u32,
     released: bool,
@@ -277,6 +296,7 @@ impl Voice {
             tune_b: 1.0,
             drive: 1.0,
             gain: 0.0,
+            velocity: LinearRamp::new(1.0),
             hold: u32::MAX,
             elapsed: 0,
             released: true,
@@ -357,7 +377,7 @@ impl Voice {
         }
     }
 
-    fn retarget(&mut self, note: u8, patch: SynthPatch, overlapping: bool) {
+    fn retarget(&mut self, note: u8, patch: SynthPatch, velocity: u8) {
         self.note = note;
         self.elapsed = 0;
         self.hold = seconds_to_frames(patch.get(P::Hold) * 0.001, self.rate);
@@ -365,7 +385,11 @@ impl Voice {
             f32::from(note),
             seconds_to_frames(patch.get(P::Glide) * 0.001, self.rate),
         );
-        if !overlapping || patch.get(P::Legato) < 0.5 || self.released {
+        self.velocity.set_target(
+            f32::from(velocity) / 127.0,
+            seconds_to_frames(0.004, self.rate),
+        );
+        if patch.get(P::Legato) < 0.5 || self.released {
             self.amp.note_on();
             self.pitch_drop.trigger(patch.get(P::PitchDrop), 0.055);
         }
@@ -430,7 +454,7 @@ impl Voice {
             self.noise.tick() * self.noise_mix * 0.45
         };
         let spread = (self.stereo * 0.75 + modulation * 0.22).clamp(0.0, 0.95);
-        let level = self.amp.tick() * self.gain;
+        let level = self.amp.tick() * self.gain * self.velocity.tick();
         let sides = [
             a * (1.0 + spread) + b * (1.0 - spread),
             a * (1.0 - spread) + b * (1.0 + spread),

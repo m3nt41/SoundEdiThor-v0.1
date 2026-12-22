@@ -1,6 +1,6 @@
 # SoundEdiThor
 
-Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. Puedes crear patrones con **Kinetik Drums** y tocar tres sintetizadores nativos.
+Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. Puedes crear ritmos con **Kinetik Drums** y editar una melodía con el **Piano Roll** de los sintetizadores nativos.
 
 ## Compilar y ejecutar en Windows
 
@@ -33,10 +33,19 @@ En una ventana pequeña puedes ampliar el editor con **Expand editor** o desplaz
 
 ## Tocar sintetizadores y guardar presets
 
-1. En **Browser**, elige **Sub Core 808**, **Astra Synth** o **Graphite Atmos**. Toca con el ratón o con `A W S E D F T G Y H U J K`. **Octave** cambia el registro. Puedes probar los sintetizadores con el transporte detenido o sobre un patrón de batería en marcha.
+1. En **Browser**, elige **Sub Core 808**, **Astra Synth** o **Graphite Atmos**. Abre **Keys** para tocar con el ratón. Las teclas `A W S E D F T G Y H U J K` funcionan en **Keys** y **Piano Roll**. **Octave** cambia el registro del teclado del ordenador. Puedes tocar con el transporte detenido o sobre un patrón en marcha.
 2. Para escuchar el glide monofónico, elige **Gliding Sub**, mantén `A`, pulsa `G` y suelta `G` antes de soltar `A`. El tono debe deslizarse a la segunda nota y luego volver a la primera mientras siga pulsada. En **Astra Synth** y **Graphite Atmos**, prueba `A`, `D` y `G` a la vez.
 3. Cambia el preset desde el editor y ajusta sus parámetros en **Inspector**. Vuelve a tocar para oír los cambios. El bajo conserva el timbre de la voz que está sosteniendo durante un enlace legato. Para los kits de Kinetik, el selector de presets está en **Inspector**.
 4. En **Preset actions**, **Save as user preset** guarda tus ajustes, **Duplicate preset** copia el preset seleccionado y **Restore preset** vuelve a sus parámetros guardados. Para un preset de usuario, **Save changes** actualiza los valores y **Rename preset** permite cambiar el nombre. Los presets de usuario vuelven a aparecer al abrir la aplicación.
+
+## Crear una melodía en Piano Roll
+
+1. Elige **Astra Synth** en **Browser** y abre **Piano Roll**. Haz clic en el teclado vertical para escuchar notas. Haz clic en una celda vacía para añadir una nota y clic derecho para borrarla. Arrastra desde el cuerpo para moverla o desde el borde derecho para cambiar su duración.
+2. Usa `Shift` + clic o arrastra un marco desde un espacio vacío para seleccionar varias notas. Ajusta **Velocity** para cambiar la intensidad de la selección. El menú **Notes** permite copiar, pegar, duplicar, cuantizar los inicios y borrar. Para pegar en otra posición, haz clic en la regla superior y luego usa `Ctrl+V`.
+3. Ajusta **Snap** entre negra y semifusa, o elige **Off** para editar libremente. **Time** y **Pitch** controlan los dos ejes del zoom. Usa la rueda para desplazarte verticalmente o `Shift` + rueda para hacerlo horizontalmente. En una ventana estrecha, abre **Controls** o amplía la vista con **Expand editor**.
+4. Pulsa **Play** con **Test tone** desactivado. La melodía de cuatro compases se repite con Kinetik Drums. Cambia los BPM o alterna **Pause** y **Play** para comprobar la sincronía. Mantén una tecla de nota y cambia el foco a otra ventana para comprobar que se suelta la nota de previsualización.
+
+La sesión tiene un patrón melódico de hasta 256 notas. Al escoger otro sintetizador, la misma melodía usa su preset. Volver a Kinetik Drums deja la melodía sincronizada. El guardado del proyecto y la grabación desde el teclado están previstos en los batches 11 y 12.
 
 ## Reproducir el tono de prueba
 

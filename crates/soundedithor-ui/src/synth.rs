@@ -20,9 +20,6 @@ const KEYS: [Key; 13] = [
     Key::J,
     Key::K,
 ];
-const NOTES: [&str; 13] = [
-    "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B", "C",
-];
 const WAVES: [&str; 4] = ["Sine", "Triangle", "Square", "Saw"];
 
 pub struct SynthPanel {
@@ -131,10 +128,8 @@ impl SynthPanel {
         kind: SynthKind,
         mut transport: Option<&mut TransportPanel>,
     ) {
-        let octave = &mut self.octaves[kind as usize];
         ui.horizontal(|ui| {
-            ui.label(text::OCTAVE);
-            ui.add(egui::DragValue::new(octave).range(1..=7));
+            self.octave(ui, kind);
         });
         let mut pressed = None;
         egui::ScrollArea::horizontal()
@@ -142,8 +137,9 @@ impl SynthPanel {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = theme::TIGHT;
-                    for (index, name) in NOTES.into_iter().enumerate() {
+                    for (index, key) in KEYS.iter().enumerate() {
                         let note = self.note(kind, index);
+                        let name = text::PIANO_NOTE_NAMES[usize::from(note % 12)];
                         let black = matches!(index, 1 | 3 | 6 | 8 | 10);
                         let active = self.keys.contains(&Some(note)) || self.pointer == Some(note);
                         let color = if active {
@@ -153,7 +149,7 @@ impl SynthPanel {
                         } else {
                             theme::ELEVATED
                         };
-                        let button = Button::new(format!("{name}\n{}", KEYS[index].name()))
+                        let button = Button::new(format!("{name}\n{}", key.name()))
                             .fill(color)
                             .sense(Sense::click_and_drag());
                         let response = ui.add_sized([36.0, 49.0], button);
@@ -185,6 +181,15 @@ impl SynthPanel {
                 self.pointer = Some(note);
             }
         }
+    }
+
+    pub fn octave(&mut self, ui: &mut Ui, kind: SynthKind) {
+        ui.label(text::OCTAVE);
+        ui.add(egui::DragValue::new(&mut self.octaves[kind as usize]).range(1..=7));
+    }
+
+    pub fn held(&self, pitch: u8) -> bool {
+        self.keys.contains(&Some(pitch))
     }
 
     pub fn inspector(&mut self, ui: &mut Ui, kind: SynthKind) {
@@ -257,5 +262,32 @@ impl SynthPanel {
     fn send(&self, ui: &Ui, event: SynthEvent, transport: Option<&mut TransportPanel>) -> bool {
         ui.ctx().request_repaint_after(Duration::from_millis(16));
         transport.is_some_and(|transport| transport.synth_event(event))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn losing_focus_clears_preview_notes_and_octave_changes_keep_the_original_pitch() {
+        let ctx = egui::Context::default();
+        let kind = SynthKind::Astra;
+        let mut synth = SynthPanel::new(&Presets::default());
+        synth.select(Some(kind), None);
+        synth.keys[0] = Some(synth.note(kind, 0));
+        synth.octaves[kind as usize] += 1;
+        assert!(synth.held(60));
+        assert!(!synth.held(72));
+        synth.pointer = Some(72);
+        let input = egui::RawInput {
+            focused: false,
+            ..Default::default()
+        };
+        ctx.run_ui(input, |ui| synth.input(ui, kind, None))
+            .textures_delta
+            .clear();
+        assert!(!synth.held(60));
+        assert!(synth.pointer.is_none());
     }
 }

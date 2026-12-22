@@ -44,6 +44,8 @@ fn workspace_shortcuts_preserve_collapsed_docks_through_editor_focus() {
         instrument: None,
         presets: presets::Presets::default(),
         synth: synth::SynthPanel::new(&presets::Presets::default()),
+        piano: piano::PianoRoll::default(),
+        show_piano: true,
     };
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
     key(&ctx, &mut workspace, Key::Num3, Modifiers::CTRL);
@@ -68,6 +70,8 @@ fn divider_resizes_with_pointer_and_focused_arrow_keys() {
         instrument: None,
         presets: presets::Presets::default(),
         synth: synth::SynthPanel::new(&presets::Presets::default()),
+        piano: piano::PianoRoll::default(),
+        show_piano: true,
     };
     let id = Id::unique(text::RESIZE_BROWSER);
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
