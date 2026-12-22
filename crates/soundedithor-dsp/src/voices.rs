@@ -48,9 +48,15 @@ impl<const N: usize> Default for VoiceAllocator<N> {
 impl<const N: usize> VoiceAllocator<N> {
     /// Choose the first free slot, then the oldest allocation among released voices, then held voices.
     pub fn allocate(&mut self) -> Option<VoiceId> {
+        self.allocate_up_to(N)
+    }
+
+    /// Restrict this allocation to the first `limit` slots.
+    pub fn allocate_up_to(&mut self, limit: usize) -> Option<VoiceId> {
         let (slot, state) = self
             .slots
             .iter_mut()
+            .take(limit)
             .enumerate()
             .min_by_key(|(_, state)| state.priority(self.generation))?;
         self.generation = self.generation.wrapping_add(1);

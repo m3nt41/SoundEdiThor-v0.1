@@ -85,7 +85,7 @@ pub struct DrumHit {
     pub velocity: u8,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct DrumParams {
     pub pitch: f32,
     pub decay: f32,

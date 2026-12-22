@@ -41,6 +41,9 @@ fn workspace_shortcuts_preserve_collapsed_docks_through_editor_focus() {
         drums: drums::DrumPanel::default(),
         sequencer: sequencer::SequencerPanel::default(),
         show_pads: false,
+        instrument: None,
+        presets: presets::Presets::default(),
+        synth: synth::SynthPanel::new(&presets::Presets::default()),
     };
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
     key(&ctx, &mut workspace, Key::Num3, Modifiers::CTRL);
@@ -62,6 +65,9 @@ fn divider_resizes_with_pointer_and_focused_arrow_keys() {
         drums: drums::DrumPanel::default(),
         sequencer: sequencer::SequencerPanel::default(),
         show_pads: false,
+        instrument: None,
+        presets: presets::Presets::default(),
+        synth: synth::SynthPanel::new(&presets::Presets::default()),
     };
     let id = Id::unique(text::RESIZE_BROWSER);
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);

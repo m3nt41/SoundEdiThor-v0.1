@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
-use soundedithor_instruments::DrumHit;
+use soundedithor_instruments::{DrumHit, SynthEvent};
 use soundedithor_sequencer::PatternPlayback;
 
 use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, Snapshot, Transport};
@@ -44,11 +44,13 @@ struct Session {
     patterns: Producer<Option<PatternPlayback>>,
     snapshots: Consumer<Snapshot>,
     info: OutputInfo,
+    health: Arc<Health>,
 }
 
 enum Command {
     Transport(Transport),
     Preview(DrumHit),
+    Synth(SynthEvent),
 }
 
 enum Connection {
@@ -187,6 +189,17 @@ impl AudioOutput {
         self.send(Command::Preview(hit))
     }
 
+    pub fn synth_event(&mut self, event: SynthEvent) -> bool {
+        let sent = self.send(Command::Synth(event));
+        if !sent
+            && matches!(event, SynthEvent::Off { .. } | SynthEvent::ReleaseAll)
+            && let Connection::Ready(session) = &self.connection
+        {
+            session.health.release_synth.store(true, Relaxed);
+        }
+        sent
+    }
+
     fn send(&mut self, command: Command) -> bool {
         if let Connection::Ready(session) = &mut self.connection {
             !session.commands.is_abandoned() && session.commands.push(command).is_ok()
@@ -224,6 +237,7 @@ impl AudioOutput {
 struct Health {
     invalid: AtomicBool,
     xruns: AtomicU32,
+    release_synth: AtomicBool,
 }
 
 struct ActiveStream {
@@ -397,7 +411,11 @@ fn build(
                         match command {
                             Command::Transport(state) => engine.command(state),
                             Command::Preview(hit) => engine.preview(hit),
+                            Command::Synth(event) => engine.synth_event(event),
                         }
+                    }
+                    if callback_health.release_synth.swap(false, Relaxed) {
+                        engine.synth_event(SynthEvent::ReleaseAll);
                     }
                     let mut latest = None;
                     for _ in 0..PATTERN_CAPACITY {
@@ -450,13 +468,14 @@ fn build(
     Ok((
         ActiveStream {
             _stream: stream,
-            health,
+            health: Arc::clone(&health),
         },
         Session {
             commands,
             patterns,
             snapshots,
             info,
+            health,
         },
     ))
 }
@@ -561,6 +580,28 @@ mod tests {
                 panic!("missing output info")
             };
             println!("Requested {rate} Hz / 256 frames: {info:?}");
+            use soundedithor_instruments::{PresetValue, SynthKind, SynthParam, factory_presets};
+            for kind in SynthKind::ALL {
+                let PresetValue::Synth { mut patch, .. } = factory_presets(Some(kind))[0].value
+                else {
+                    panic!("expected a synth preset");
+                };
+                patch.set(SynthParam::Attack, 16.0);
+                patch.set(SynthParam::Release, 45.0);
+                let note = if kind == SynthKind::Bass { 36 } else { 60 };
+                assert!(output.synth_event(SynthEvent::On { kind, patch, note }));
+                wait_for(&mut output, |output| {
+                    output.snapshot().peak.iter().all(|peak| *peak > 0.0001)
+                });
+                assert_eq!(output.snapshot().state, Transport::Stopped);
+                println!(
+                    "{} on {rate} Hz request: {:?}",
+                    kind.name(),
+                    output.snapshot().peak
+                );
+                assert!(output.synth_event(SynthEvent::Off { kind, note }));
+                wait_for(&mut output, |output| output.snapshot().peak == [0.0; 2]);
+            }
         }
     }
 }

@@ -1,5 +1,19 @@
 # Estado del desarrollo
 
+## Batch 06 · Sintetizadores y presets verificados
+
+- **Sub Core 808** con prioridad de última nota y glide al superponer o devolver notas, **Astra Synth** con polifonía configurable y **Graphite Atmos** con capas y modulación estéreo.
+- Treinta presets de fábrica. Los presets de usuario se guardan, duplican, renombran y restauran desde la aplicación. El inspector consume metadatos tipados y el teclado permite previsualizar con ratón o teclas.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo check --workspace --locked --offline --jobs 1` y Clippy con `-D warnings` | Correctos. |
+| `cargo test --workspace --locked --offline --jobs 1` | 40 pruebas sin hardware. Incluyen los 24 sonidos de sintetizador, seis kits, glide en notas superpuestas, límite de duración, polifonía y recuperación de presets. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | Realtek/WASAPI recibió señal de los tres sintetizadores a 44,1 y 48 kHz con transporte detenido. Las seis pruebas de nota volvieron al silencio al soltarla. |
+| Ventana nativa | Catálogo accesible y secuenciador visible a 1366 × 768 y a 970 × 720 con escala al 150 %. |
+
+La [guía de sintetizadores](README.md#tocar-sintetizadores-y-guardar-presets) explica cómo probar el glide, tocar acordes y guardar un preset propio.
+
 ## Batch 05 · Secuenciador de pasos verificado
 
 - Patrones Kinetik de 16, 32 y 64 pasos, activación individual, velocity, swing, mute, solo y selección de canal. **Manage** permite crear, duplicar, copiar, pegar y eliminar. El patrón inicial **Starter pattern** se reproduce con **Play**.
@@ -14,6 +28,11 @@
 | Ventana nativa | Rejilla de 16 pasos y controles visibles a 1366 × 768. A 970 × 720 y escala al 150 %, el menú Pattern agrupa los controles y el editor expandible da más espacio a la rejilla. |
 
 La [guía del secuenciador](README.md#crear-un-patrón-de-batería) describe la prueba manual.
+
+### Prueba manual del usuario
+
+- En las capturas de Realtek a 48 kHz estéreo y con 480 frames de búfer, **Load** marcó 15,2 % a 120 BPM y 17,6 % a 145 BPM. Ambas capturas mostraron cero interrupciones reportadas por el controlador.
+- El usuario recordó un pico aproximado de 27–30 % al subir a 145 BPM y añadir golpes a más canales. Indicó que el patrón se reprodujo bien. El pico es una estimación de la prueba manual y las cifras describen la carga del callback.
 
 ## Batch 04 · Kinetik Drums verificado
 
@@ -117,4 +136,4 @@ La validación manual se puede repetir desde una consola nativa x64 siguiendo [R
 
 ## Siguiente batch
 
-Batch 06, pendiente de autorización. Incorporará sintetizadores, bajo 808, glide y presets. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.
+Batch 07, pendiente de autorización. Incorporará el piano roll. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.

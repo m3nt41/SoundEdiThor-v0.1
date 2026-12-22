@@ -1,6 +1,6 @@
 use cpal::{FromSample, SizedSample};
 use soundedithor_dsp::{LinearRamp, Oscillator, Waveform, clip_sample, seconds_to_frames};
-use soundedithor_instruments::{DrumHit, DrumRack};
+use soundedithor_instruments::{DrumHit, DrumRack, SynthEvent, SynthRack};
 use soundedithor_sequencer::{PatternId, PatternPlayback, StepClock};
 use std::time::Instant;
 
@@ -82,6 +82,7 @@ pub(crate) struct Engine {
     tone_level: LinearRamp,
     gain_frames: u32,
     drums: DrumRack,
+    synth: SynthRack,
     pattern: Option<PatternPlayback>,
     step_clock: StepClock,
     pattern_step: Option<usize>,
@@ -106,6 +107,7 @@ impl Engine {
             tone_level: LinearRamp::new(0.0),
             gain_frames: seconds_to_frames(0.008, rate).max(1),
             drums: DrumRack::new(rate),
+            synth: SynthRack::new(rate),
             pattern: None,
             step_clock: StepClock::default(),
             pattern_step: None,
@@ -120,6 +122,7 @@ impl Engine {
             self.ticks = 0;
             self.beat_start = true;
             self.drums.stop();
+            self.synth.event(SynthEvent::ReleaseAll);
             self.step_clock.reset();
             self.pattern_step = None;
         }
@@ -127,6 +130,10 @@ impl Engine {
 
     pub fn preview(&mut self, hit: DrumHit) {
         self.drums.trigger(hit);
+    }
+
+    pub fn synth_event(&mut self, event: SynthEvent) {
+        self.synth.event(event);
     }
 
     pub fn set_pattern(&mut self, pattern: Option<PatternPlayback>) {
@@ -214,7 +221,11 @@ impl Engine {
             if transport_level > 0.0 && click_level > 0.0 {
                 sample += self.click.tick() * click_level * click_level * 0.18 * transport_level;
             }
-            let stereo = self.drums.tick().map(|drum| (sample + drum) * gain);
+            let drums = self.drums.tick();
+            let synth = self.synth.tick();
+            let stereo = std::array::from_fn::<_, 2, _>(|channel| {
+                (sample + drums[channel] + synth[channel]) * gain
+            });
             let limited = stereo.map(clip_sample);
             for (channel, (value, clipped)) in limited.into_iter().enumerate() {
                 clipping |= clipped;

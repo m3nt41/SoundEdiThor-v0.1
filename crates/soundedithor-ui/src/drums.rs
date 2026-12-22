@@ -49,6 +49,10 @@ impl DrumPanel {
         self.params
     }
 
+    pub fn set_kit(&mut self, kit: [DrumParams; Drum::ALL.len()]) {
+        self.params = kit;
+    }
+
     pub fn pads(&mut self, ui: &mut Ui, bounds: Rect, mut transport: Option<&mut TransportPanel>) {
         let mut content = panel_content(ui, bounds, "kinetik-pads");
         egui::ScrollArea::vertical().show(&mut content, |ui| {
@@ -84,7 +88,12 @@ impl DrumPanel {
     }
 
     pub fn inspector(&mut self, ui: &mut Ui, bounds: Rect) {
-        let mut content = panel_content(ui, bounds, "kinetik-parameters");
+        let mut content = ui.new_child(
+            UiBuilder::new()
+                .id_salt("kinetik-parameters")
+                .max_rect(bounds),
+        );
+        content.set_clip_rect(content.clip_rect().intersect(bounds));
         egui::ScrollArea::vertical().show(&mut content, |ui| {
             ui.label(RichText::new(self.selected.name()).strong());
             ui.separator();

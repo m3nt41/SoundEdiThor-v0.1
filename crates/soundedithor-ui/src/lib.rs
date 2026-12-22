@@ -1,6 +1,8 @@
 mod drums;
 mod layout;
+mod presets;
 mod sequencer;
+mod synth;
 mod text;
 mod theme;
 mod transport;
@@ -10,6 +12,7 @@ use eframe::egui::{
     self, Align, Button, Key, KeyboardShortcut, Modifiers, Rect, Ui, UiBuilder, vec2,
 };
 use layout::{Dock, LayoutPreferences, SCALES, WorkspaceRects};
+use soundedithor_instruments::{PresetValue, SynthKind};
 use widgets::{PanelIcon, panel};
 
 pub use text::PRODUCT;
@@ -39,6 +42,9 @@ pub struct Workspace {
     drums: drums::DrumPanel,
     sequencer: sequencer::SequencerPanel,
     show_pads: bool,
+    instrument: Option<SynthKind>,
+    presets: presets::Presets,
+    synth: synth::SynthPanel,
 }
 
 impl Workspace {
@@ -46,6 +52,8 @@ impl Workspace {
         let layout = LayoutPreferences::load(cc.storage);
         theme::apply(&cc.egui_ctx);
         cc.egui_ctx.set_zoom_factor(layout.zoom_factor());
+        let presets = presets::Presets::load(cc.storage);
+        let synth = synth::SynthPanel::new(&presets);
         Self {
             layout,
             version,
@@ -53,6 +61,9 @@ impl Workspace {
             drums: drums::DrumPanel::default(),
             sequencer: sequencer::SequencerPanel::default(),
             show_pads: false,
+            instrument: None,
+            presets,
+            synth,
         }
     }
 
@@ -150,7 +161,7 @@ impl Workspace {
         let body = panel(
             ui,
             rect,
-            text::KINETIK_DRUMS,
+            self.instrument.map_or(text::KINETIK_DRUMS, SynthKind::name),
             PanelIcon::Editor,
             self.layout.editor_focused,
             |ui| {
@@ -169,7 +180,24 @@ impl Workspace {
                 }
             },
         );
-        let mut editor = drums::panel_content(ui, body, "kinetik-editor");
+        let mut editor = drums::panel_content(ui, body, "instrument-editor");
+        if let Some(kind) = self.instrument {
+            egui::ScrollArea::vertical()
+                .id_salt("synth-editor")
+                .show(&mut editor, |ui| {
+                    ui.horizontal_wrapped(|ui| {
+                        let patch = self.synth.patch(kind);
+                        if let Some(PresetValue::Synth { patch, .. }) =
+                            self.presets
+                                .show(ui, Some(kind), || PresetValue::Synth { kind, patch })
+                        {
+                            self.synth.set_patch(kind, patch);
+                        }
+                    });
+                    self.synth.keys(ui, kind, self.transport.as_mut());
+                });
+            return;
+        }
         let compact = editor.available_width() < 490.0;
         editor.horizontal_wrapped(|ui| {
             ui.selectable_value(&mut self.show_pads, false, text::STEP_SEQUENCER);
@@ -223,17 +251,38 @@ impl Workspace {
                     .max_rect(body.shrink(theme::PAD)),
             );
             library.set_clip_rect(library.clip_rect().intersect(body));
-            if library
+            let drum_entry = library
                 .add(
                     Button::new(text::KINETIK_DRUMS)
+                        .selected(self.instrument.is_none())
                         .wrap()
                         .min_size(vec2(library.available_width(), 28.0)),
                 )
-                .on_hover_text(text::OPEN_PADS)
-                .clicked()
-            {
+                .on_hover_text(text::OPEN_PADS);
+            if drum_entry.clicked() {
+                if drum_entry.interact_pointer_pos().is_some() {
+                    drum_entry.surrender_focus();
+                }
                 self.layout.editor_visible = true;
                 self.show_pads = true;
+                self.instrument = None;
+                self.synth.select(None, self.transport.as_mut());
+            }
+            for kind in SynthKind::ALL {
+                let synth_entry = library.add(
+                    Button::new(kind.name())
+                        .selected(self.instrument == Some(kind))
+                        .wrap()
+                        .min_size(vec2(library.available_width(), 28.0)),
+                );
+                if synth_entry.clicked() {
+                    if synth_entry.interact_pointer_pos().is_some() {
+                        synth_entry.surrender_focus();
+                    }
+                    self.layout.editor_visible = true;
+                    self.instrument = Some(kind);
+                    self.synth.select(self.instrument, self.transport.as_mut());
+                }
             }
             widgets::divider(
                 ui,
@@ -252,7 +301,23 @@ impl Workspace {
                 false,
                 |_| {},
             );
-            self.drums.inspector(ui, body);
+            let mut controls = drums::panel_content(ui, body, "sound-inspector");
+            if let Some(kind) = self.instrument {
+                self.synth.inspector(&mut controls, kind);
+            } else {
+                controls.horizontal_wrapped(|ui| {
+                    let kit = self.drums.kit();
+                    if let Some(PresetValue::Kit(kit)) = self
+                        .presets
+                        .show(ui, None, || PresetValue::Kit(Box::new(kit)))
+                    {
+                        self.drums.set_kit(*kit);
+                    }
+                });
+                controls.separator();
+                let rest = controls.available_rect_before_wrap();
+                self.drums.inspector(&mut controls, rest);
+            }
             widgets::divider(
                 ui,
                 inspector,
@@ -305,7 +370,15 @@ impl Workspace {
         }
         bounds.min.y = content_top + theme::GAP;
         self.docks(ui, bounds);
-        if self.layout.editor_visible {
+        self.synth.select(
+            self.instrument.filter(|_| self.layout.editor_visible),
+            self.transport.as_mut(),
+        );
+        if self.layout.editor_visible
+            && let Some(kind) = self.instrument
+        {
+            self.synth.input(ui, kind, self.transport.as_mut());
+        } else if self.layout.editor_visible {
             self.drums.keyboard(ui, self.transport.as_mut());
         }
         if ui.ctx().zoom_factor() != self.layout.zoom_factor() {
@@ -315,12 +388,19 @@ impl Workspace {
 }
 
 impl eframe::App for Workspace {
-    fn ui(&mut self, ui: &mut Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         self.show(ui);
+        if self.presets.dirty()
+            && let Some(storage) = frame.storage_mut()
+        {
+            self.presets.save(storage);
+            storage.flush();
+        }
     }
 
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.layout.save(storage);
+        self.presets.save(storage);
     }
 
     fn persist_egui_memory(&self) -> bool {

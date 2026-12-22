@@ -2,7 +2,7 @@
 
 ## Workspace
 
-`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui con módulos para distribución, estilos, textos, componentes y transporte. `soundedithor-audio` contiene el reloj de muestras, el motor y la conexión a CPAL. `soundedithor-dsp` contiene las primitivas compartidas y `soundedithor-instruments` implementa Kinetik Drums.
+`soundedithor-app` configura el viewport nativo y selecciona el renderer `wgpu` de eframe. `soundedithor-ui` construye el workspace egui. `soundedithor-audio` contiene el reloj de muestras, el motor y la conexión a CPAL. `soundedithor-dsp` contiene las primitivas compartidas y `soundedithor-instruments` implementa Kinetik Drums, Sub Core 808, Astra Synth y Graphite Atmos.
 
 Las preferencias de vista se serializan con Serde bajo `workspace_layout_v1` en el almacenamiento de eframe. Conservan medidas preferidas, visibilidad, orden lateral, expansión del editor y escala. La geometría efectiva se ajusta al viewport en cada frame y reserva espacio para el arreglo. Los futuros espacios de trabajo pueden reutilizar los mismos docks aplicando un conjunto distinto de preferencias.
 
@@ -46,6 +46,14 @@ La sierra y la cuadrada corrigen sus discontinuidades con PolyBLEP. El filtro re
 `Drum` identifica los diez pads y `DrumParam` comparte los nombres, unidades y rangos entre el sintetizador y el inspector. Cada `DrumHit` lleva la velocidad y una copia de sus parámetros. El motor consume los golpes manuales al inicio del bloque y mezcla el bus estéreo de Kinetik bajo el control maestro. La ganancia de los pads funciona con el transporte detenido.
 
 `DrumRack` prepara 24 ranuras de voz fijas y procesa solo las que tienen señal o una cola activa. Los bombos y el tom usan caída de pitch, la caja combina tonos con ruido filtrado, las palmadas combinan ráfagas y los hi-hats y la percusión metálica usan bancos de osciladores. Cada voz aplica envolvente, tono, saturación y paneo. Los hi-hats comparten un grupo de choke y Stop acorta las colas activas. Si se reutiliza una ranura, se desvanece su último nivel mientras comienza la voz nueva. La asignación, el choke y la síntesis trabajan sobre memoria ya preparada.
+
+## Sintetizadores y presets
+
+`SynthRack` renderiza los tres sintetizadores en un bus estéreo, con ranuras preasignadas y liberación de notas independiente del transporte. El 808 usa prioridad de última nota, una pila de teclas y una rampa de pitch en semitonos. Un cambio legato conserva la envolvente. Astra y Graphite comparten dos osciladores principales, un suboscilador, ruido, ADSR, filtros y LFO. Graphite aplica desfase, modulación lenta y movimiento estéreo. El límite de voces de Astra y Graphite es configurable entre 1 y 12.
+
+`SynthEvent` cruza la cola acotada con una copia de los parámetros de cada nota. Las liberaciones tienen una alternativa atómica cuando la cola se llena. Cambiar de instrumento, ocultar el editor o perder el foco libera las teclas de previsualización. El motor actualiza el filtro y las frecuencias moduladas a intervalos cortos y reutiliza el asignador de voces del DSP.
+
+`SynthParam` expone identificadores y metadatos de grupo, unidad, rango, control, curva y suavizado previsto. El inspector deriva sus controles de esos metadatos. Los presets de fábrica viven en el crate de instrumentos y los presets de usuario se serializan como `instrument_presets_v1` en el almacenamiento de eframe. Existen seis kits, seis patches de bajo, ocho de Astra y diez de Graphite.
 
 ## Secuenciador de pasos
 

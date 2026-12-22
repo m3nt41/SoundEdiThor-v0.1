@@ -10,7 +10,7 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 | 03 · Primitivas DSP · Completado | 02 | Primitivas DSP independientes, reutilizadas en el transporte. Pruebas de estabilidad, aliasing, timing, delay y asignación de voces. |
 | 04 · Kinetik Drums · Completado | 03 | Diez sonidos procedurales distinguibles, pads con ratón y teclado, parámetros por pad y choke de hi-hats. Verificados a 44,1 y 48 kHz. |
 | 05 · Step Sequencer · Completado | 04 | Patrones de 16, 32 y 64 pasos con velocity, swing, mute, solo, copiar, pegar, duplicar y eliminar. Reproducción comprobada con el reloj de audio y la salida WASAPI. |
-| 06 · Sintetizadores y presets | 03, 05 | Sub Core 808 con legato/glide, Astra, Graphite, kits y catálogo editable. Audicionar diferencias tímbricas y nivel de salida. |
+| 06 · Sintetizadores y presets · Completado | 03, 05 | Sub Core 808 con legato y glide, Astra, Graphite, 30 presets de fábrica y presets de usuario editables y persistentes. |
 | 07 · Piano Roll | 06 | Crear y transformar notas con snap, zoom y velocity, editar selección múltiple y previsualizar con teclado. Verificar liberación de notas al perder el foco. |
 | 08 · Arrangement | 05, 07 | Pistas y clips editables, patrón y canción, scroll, zoom, snap y regiones de loop. Verificar sincronía y operaciones sobre IDs estables. |
 | 09 · Mixer | 08 | Canales por pista y maestro, fader en dB, pan, mute, solo, nivel estéreo y clipping reales. Validar con múltiples pistas. |

@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 06
+
+- Sub Core 808 con glide monofónico y legato, Astra Synth polifónico y Graphite Atmos con modulación estéreo.
+- Teclado de previsualización, registro configurable y controles de sintetizador definidos por metadatos.
+- Treinta presets de fábrica y persistencia de presets de usuario con guardado, duplicado, renombrado y restauración.
+
 ### Batch 05
 
 - Secuenciador Kinetik de 16, 32 y 64 pasos, con velocity editable, swing, mute, solo y selección de canal.

@@ -1,6 +1,6 @@
 # SoundEdiThor
 
-Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. Puedes tocar **Kinetik Drums** y crear patrones de batería sincronizados con el transporte.
+Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. Puedes crear patrones con **Kinetik Drums** y tocar tres sintetizadores nativos.
 
 ## Compilar y ejecutar en Windows
 
@@ -30,6 +30,13 @@ El borde violeta indica el paso actual. El patrón repite según su longitud. **
 3. Pulsa `7` para el hi-hat abierto e inmediatamente `6` para el cerrado. El cerrado corta la cola del abierto con un fundido breve. Prueba también `1`, `2` y `3` para comparar los tres bombos y `9` y `0` para oír el tom y la percusión metálica.
 
 En una ventana pequeña puedes ampliar el editor con **Expand editor** o desplazar la rejilla de pads. Usa **Master** para ajustar el nivel de escucha.
+
+## Tocar sintetizadores y guardar presets
+
+1. En **Browser**, elige **Sub Core 808**, **Astra Synth** o **Graphite Atmos**. Toca con el ratón o con `A W S E D F T G Y H U J K`. **Octave** cambia el registro. Puedes probar los sintetizadores con el transporte detenido o sobre un patrón de batería en marcha.
+2. Para escuchar el glide monofónico, elige **Gliding Sub**, mantén `A`, pulsa `G` y suelta `G` antes de soltar `A`. El tono debe deslizarse a la segunda nota y luego volver a la primera mientras siga pulsada. En **Astra Synth** y **Graphite Atmos**, prueba `A`, `D` y `G` a la vez.
+3. Cambia el preset desde el editor y ajusta sus parámetros en **Inspector**. Vuelve a tocar para oír los cambios. El bajo conserva el timbre de la voz que está sosteniendo durante un enlace legato. Para los kits de Kinetik, el selector de presets está en **Inspector**.
+4. En **Preset actions**, **Save as user preset** guarda tus ajustes, **Duplicate preset** copia el preset seleccionado y **Restore preset** vuelve a sus parámetros guardados. Para un preset de usuario, **Save changes** actualiza los valores y **Rename preset** permite cambiar el nombre. Los presets de usuario vuelven a aparecer al abrir la aplicación.
 
 ## Reproducir el tono de prueba
 
@@ -61,6 +68,8 @@ Para validar las primitivas DSP sin abrir un dispositivo ni la ventana, ejecuta 
 Ejecuta `cargo test --locked -p soundedithor-instruments` para validar los diez sonidos sin hardware. La prueba `device_smoke` también verifica un golpe de Kinetik con panorama a la izquierda y el transporte detenido.
 
 `cargo test --locked -p soundedithor-sequencer` comprueba longitud, swing, velocity y mute/solo. La prueba del motor verifica el frame de inicio de un paso dentro de un bloque y la continuidad tras pausar. `device_smoke` comprueba también un golpe programado con el transporte en marcha.
+
+Las pruebas de `soundedithor-instruments` verifican la salida de los 24 presets de sintetizador, diferencias entre los seis kits, glide con notas superpuestas, límite de duración y polifonía. `device_smoke` comprueba los tres sintetizadores con la salida real en Windows.
 
 ## Documentación
 
