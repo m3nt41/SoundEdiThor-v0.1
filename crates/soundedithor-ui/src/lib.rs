@@ -1,5 +1,6 @@
 mod drums;
 mod layout;
+mod sequencer;
 mod text;
 mod theme;
 mod transport;
@@ -36,6 +37,8 @@ pub struct Workspace {
     version: &'static str,
     transport: Option<transport::TransportPanel>,
     drums: drums::DrumPanel,
+    sequencer: sequencer::SequencerPanel,
+    show_pads: bool,
 }
 
 impl Workspace {
@@ -48,6 +51,8 @@ impl Workspace {
             version,
             transport: Some(transport::TransportPanel::new()),
             drums: drums::DrumPanel::default(),
+            sequencer: sequencer::SequencerPanel::default(),
+            show_pads: false,
         }
     }
 
@@ -164,7 +169,33 @@ impl Workspace {
                 }
             },
         );
-        self.drums.pads(ui, body, self.transport.as_mut());
+        let mut editor = drums::panel_content(ui, body, "kinetik-editor");
+        let compact = editor.available_width() < 490.0;
+        editor.horizontal_wrapped(|ui| {
+            ui.selectable_value(&mut self.show_pads, false, text::STEP_SEQUENCER);
+            ui.selectable_value(&mut self.show_pads, true, text::DRUM_PADS);
+            if !self.show_pads {
+                ui.separator();
+                if compact {
+                    ui.menu_button(text::PATTERN, |ui| self.sequencer.toolbar(ui));
+                } else {
+                    self.sequencer.toolbar(ui);
+                }
+            }
+        });
+        if self.show_pads {
+            let remaining = editor
+                .available_rect_before_wrap()
+                .expand(theme::PAD)
+                .intersect(body);
+            self.drums.pads(ui, remaining, self.transport.as_mut());
+        } else {
+            let snapshot = self
+                .transport
+                .as_ref()
+                .map_or_else(Default::default, transport::TransportPanel::snapshot);
+            self.sequencer.grid(&mut editor, &mut self.drums, snapshot);
+        }
     }
 
     fn docks(&mut self, ui: &mut Ui, bounds: Rect) {
@@ -202,6 +233,7 @@ impl Workspace {
                 .clicked()
             {
                 self.layout.editor_visible = true;
+                self.show_pads = true;
             }
             widgets::divider(
                 ui,
@@ -268,7 +300,7 @@ impl Workspace {
         if let Some(transport) = &mut self.transport {
             let mut row = toolbar.translate(vec2(0.0, theme::BAR_HEIGHT));
             row.max.y = row.top() + theme::TRANSPORT_HEIGHT;
-            transport.show(ui, row);
+            transport.show(ui, row, self.sequencer.playback(self.drums.kit()));
             content_top = row.bottom();
         }
         bounds.min.y = content_top + theme::GAP;

@@ -43,3 +43,5 @@ Transporte fijo arriba, navegador lateral izquierdo, arreglo central, editor inf
 El tema se aplica a la barra de vista, cabeceras, menús y divisores. El navegador incorpora un relieve geométrico de seis facetas y la cuadrícula del área central es un fondo de trabajo. El transporte usa botones compactos, lecturas monoespaciadas y un medidor estéreo donde la barra representa RMS y la línea marca el pico. Al reducir el ancho, **Audio** reúne el nivel maestro y las lecturas detalladas de la salida.
 
 Los pads de Kinetik muestran el nombre del sonido y su tecla. El acento marca el pad cuyos parámetros aparecen en el inspector. La rejilla se adapta al ancho del editor y el inspector pasa a una columna cuando sus valores necesitan más espacio.
+
+El secuenciador separa los grupos de cuatro pasos por pulso. El relleno destaca las celdas activas y muestra su velocidad. Un borde violeta marca la columna que reproduce el reloj de audio. Cada fila permite seleccionar su canal y alternar mute y solo.

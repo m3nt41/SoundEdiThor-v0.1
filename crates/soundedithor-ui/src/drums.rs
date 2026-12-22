@@ -37,6 +37,18 @@ impl Default for DrumPanel {
 }
 
 impl DrumPanel {
+    pub fn selected(&self) -> Drum {
+        self.selected
+    }
+
+    pub fn select(&mut self, drum: Drum) {
+        self.selected = drum;
+    }
+
+    pub fn kit(&self) -> [DrumParams; Drum::ALL.len()] {
+        self.params
+    }
+
     pub fn pads(&mut self, ui: &mut Ui, bounds: Rect, mut transport: Option<&mut TransportPanel>) {
         let mut content = panel_content(ui, bounds, "kinetik-pads");
         egui::ScrollArea::vertical().show(&mut content, |ui| {
@@ -144,7 +156,7 @@ impl DrumPanel {
     }
 }
 
-fn panel_content(ui: &mut Ui, bounds: Rect, id: &str) -> Ui {
+pub(crate) fn panel_content(ui: &mut Ui, bounds: Rect, id: &str) -> Ui {
     let mut content = ui.new_child(
         UiBuilder::new()
             .id_salt(id)

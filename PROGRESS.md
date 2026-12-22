@@ -1,5 +1,20 @@
 # Estado del desarrollo
 
+## Batch 05 · Secuenciador de pasos verificado
+
+- Patrones Kinetik de 16, 32 y 64 pasos, activación individual, velocity, swing, mute, solo y selección de canal. **Manage** permite crear, duplicar, copiar, pegar y eliminar. El patrón inicial **Starter pattern** se reproduce con **Play**.
+- El motor dispara golpes dentro del bloque en el frame calculado y publica el paso para la rejilla. El secuenciador conserva su fase al pausar y sigue el tempo y el loop del transporte. Los patrones son de sesión.
+- La pestaña **Pads** conserva la previsualización manual. El tono de 220 Hz se activa con **Audio → Test tone**.
+
+| Comprobación | Resultado |
+| --- | --- |
+| `cargo fmt --all -- --check`, `cargo check --workspace --locked --offline --jobs 1` y Clippy con `-D warnings` | Correctos. |
+| `cargo test --workspace --locked --offline --jobs 1` | 34 pruebas sin hardware. Incluyen timing de swing a 44,1 y 48 kHz, duración de los tres patrones, continuidad al pausar, mute/solo, velocity y gestión de patrones. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | Realtek/WASAPI reprodujo un golpe secuenciado en el primer paso. El patrón activo se recuperó al reabrir a 44,1 y 48 kHz, con el transporte detenido. |
+| Ventana nativa | Rejilla de 16 pasos y controles visibles a 1366 × 768. A 970 × 720 y escala al 150 %, el menú Pattern agrupa los controles y el editor expandible da más espacio a la rejilla. |
+
+La [guía del secuenciador](README.md#crear-un-patrón-de-batería) describe la prueba manual.
+
 ## Batch 04 · Kinetik Drums verificado
 
 - Diez pads procedurales con 24 voces, velocidad, panorama, ocho parámetros por pad, restauración y choke de hi-hats. La UI permite dispararlos desde el editor con el ratón y con las teclas `1` a `0`.
@@ -102,4 +117,4 @@ La validación manual se puede repetir desde una consola nativa x64 siguiendo [R
 
 ## Siguiente batch
 
-Batch 05, pendiente de autorización. Incorporará el secuenciador de pasos sobre Kinetik Drums. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.
+Batch 06, pendiente de autorización. Incorporará sintetizadores, bajo 808, glide y presets. El [roadmap](ROADMAP.md) contiene sus criterios de aceptación.

@@ -4,6 +4,7 @@ members = [
     "crates/soundedithor-audio",
     "crates/soundedithor-dsp",
     "crates/soundedithor-instruments",
+    "crates/soundedithor-sequencer",
     "crates/soundedithor-ui",
 ]
 resolver = "3"

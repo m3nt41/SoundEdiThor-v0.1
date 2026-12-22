@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 05
+
+- Secuenciador Kinetik de 16, 32 y 64 pasos, con velocity editable, swing, mute, solo y selección de canal.
+- Patrón inicial y gestión de patrones durante la sesión. Play reproduce el patrón y el indicador del paso sigue al motor de audio.
+- El tono de diagnóstico se activa desde **Audio**.
+
 ### Batch 04
 
 - Kinetik Drums con diez sonidos procedurales, 24 voces, velocidades, paneo y corte suave entre hi-hats.

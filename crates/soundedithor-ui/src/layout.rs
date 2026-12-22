@@ -38,7 +38,7 @@ impl Default for LayoutPreferences {
         Self {
             browser_width: 216.0,
             inspector_width: 248.0,
-            editor_height: 226.0,
+            editor_height: 282.0,
             browser_visible: true,
             inspector_visible: true,
             editor_visible: true,

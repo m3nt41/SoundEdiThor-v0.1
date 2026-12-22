@@ -1,6 +1,7 @@
 use cpal::{FromSample, SizedSample};
 use soundedithor_dsp::{LinearRamp, Oscillator, Waveform, clip_sample, seconds_to_frames};
 use soundedithor_instruments::{DrumHit, DrumRack};
+use soundedithor_sequencer::{PatternId, PatternPlayback, StepClock};
 use std::time::Instant;
 
 pub const MIN_BPM: u16 = 40;
@@ -47,6 +48,8 @@ pub struct Snapshot {
     pub clipping: bool,
     pub load: f32,
     pub xruns: u32,
+    pub pattern_id: Option<PatternId>,
+    pub pattern_step: Option<usize>,
 }
 
 impl Snapshot {
@@ -76,8 +79,12 @@ pub(crate) struct Engine {
     beat_start: bool,
     gain: LinearRamp,
     transport_level: LinearRamp,
+    tone_level: LinearRamp,
     gain_frames: u32,
     drums: DrumRack,
+    pattern: Option<PatternPlayback>,
+    step_clock: StepClock,
+    pattern_step: Option<usize>,
     load: f32,
 }
 
@@ -96,8 +103,12 @@ impl Engine {
             beat_start: true,
             gain: LinearRamp::new(0.0),
             transport_level: LinearRamp::new(0.0),
+            tone_level: LinearRamp::new(0.0),
             gain_frames: seconds_to_frames(0.008, rate).max(1),
             drums: DrumRack::new(rate),
+            pattern: None,
+            step_clock: StepClock::default(),
+            pattern_step: None,
             load: 0.0,
         }
     }
@@ -109,11 +120,28 @@ impl Engine {
             self.ticks = 0;
             self.beat_start = true;
             self.drums.stop();
+            self.step_clock.reset();
+            self.pattern_step = None;
         }
     }
 
     pub fn preview(&mut self, hit: DrumHit) {
         self.drums.trigger(hit);
+    }
+
+    pub fn set_pattern(&mut self, pattern: Option<PatternPlayback>) {
+        if let Some(playback) = &pattern {
+            if self.pattern.is_none() {
+                self.step_clock
+                    .seek(self.ticks, self.ticks_per_beat, playback.pattern.swing);
+            }
+            if self.state != Transport::Stopped {
+                self.pattern_step = self.step_clock.current(playback.pattern.length);
+            }
+        } else {
+            self.pattern_step = None;
+        }
+        self.pattern = pattern;
     }
 
     pub fn render<T: SizedSample + FromSample<f32>>(
@@ -127,6 +155,14 @@ impl Engine {
         self.gain.set_target(controls.gain, self.gain_frames);
         self.transport_level
             .set_target(if playing { 1.0 } else { 0.0 }, self.gain_frames);
+        self.tone_level.set_target(
+            if playing && self.pattern.is_none() {
+                1.0
+            } else {
+                0.0
+            },
+            self.gain_frames,
+        );
         let step = u64::from(controls.bpm);
         let loop_ticks = LOOP_BEATS * self.ticks_per_beat;
         let rate = self.rate as f32;
@@ -137,10 +173,26 @@ impl Engine {
         if playing && controls.looping && self.ticks >= loop_ticks {
             self.ticks %= loop_ticks;
             self.frames = self.ticks / step;
+            if let Some(playback) = &self.pattern {
+                self.step_clock
+                    .seek(self.ticks, self.ticks_per_beat, playback.pattern.swing);
+                self.pattern_step = self.step_clock.current(playback.pattern.length);
+            }
         }
         let mut buffer = data.chunks_exact_mut(channels);
         let count = buffer.len();
         for frame in &mut buffer {
+            if playing
+                && let Some(playback) = &self.pattern
+                && let Some(index) =
+                    self.step_clock
+                        .advance(self.ticks, self.ticks_per_beat, &playback.pattern)
+            {
+                self.pattern_step = Some(index);
+                for hit in playback.hits(index) {
+                    self.drums.trigger(hit);
+                }
+            }
             if playing && self.beat_start && controls.metronome {
                 let downbeat = (self.ticks / self.ticks_per_beat).is_multiple_of(BEATS_PER_BAR);
                 self.click
@@ -153,13 +205,14 @@ impl Engine {
             let transport_level = self.transport_level.tick();
             let click_level = self.click_level.value();
             self.click_level.tick();
-            let mut sample = 0.0;
-            if transport_level > 0.0 {
-                sample = self.tone.tick() * 0.12;
-                if click_level > 0.0 {
-                    sample += self.click.tick() * click_level * click_level * 0.18;
-                }
-                sample *= transport_level;
+            let tone_level = self.tone_level.tick();
+            let mut sample = if tone_level > 0.0 {
+                self.tone.tick() * 0.12 * tone_level
+            } else {
+                0.0
+            };
+            if transport_level > 0.0 && click_level > 0.0 {
+                sample += self.click.tick() * click_level * click_level * 0.18 * transport_level;
             }
             let stereo = self.drums.tick().map(|drum| (sample + drum) * gain);
             let limited = stereo.map(clip_sample);
@@ -188,6 +241,7 @@ impl Engine {
                 if controls.looping && self.ticks >= loop_ticks {
                     self.ticks -= loop_ticks;
                     self.frames = 0;
+                    self.step_clock.reset();
                 }
             }
         }
@@ -208,6 +262,8 @@ impl Engine {
             clipping,
             load: self.load,
             xruns: 0,
+            pattern_id: self.pattern.as_ref().map(|playback| playback.pattern.id),
+            pattern_step: self.pattern_step,
         }
     }
 }
@@ -215,6 +271,40 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sequence_hits_inside_a_buffer_and_does_not_retrigger_after_pause() {
+        use soundedithor_instruments::Drum;
+        use soundedithor_sequencer::Pattern;
+
+        let mut pattern = Pattern::empty(PatternId(8));
+        pattern.swing = 50;
+        pattern.lane_mut(Drum::Classic808).toggle(1);
+        let mut engine = Engine::new(48_000);
+        engine.set_pattern(Some(PatternPlayback {
+            pattern,
+            kit: Drum::ALL.map(Drum::defaults),
+        }));
+        engine.command(Transport::Playing);
+        let mut rendered = vec![0.0_f32; 9100];
+        let snapshot = engine.render(&mut rendered, 1, Controls::default(), Instant::now());
+        assert!(rendered[..=9000].iter().all(|&sample| sample == 0.0));
+        assert_ne!(rendered[9001], 0.0);
+        assert_eq!(snapshot.pattern_id, Some(PatternId(8)));
+        assert_eq!(snapshot.pattern_step, Some(1));
+
+        engine.command(Transport::Paused);
+        let mut tail = vec![0.0_f32; 48_000];
+        let paused = engine.render(&mut tail, 1, Controls::default(), Instant::now());
+        assert_eq!(paused.frames, snapshot.frames);
+        assert_eq!(paused.pattern_step, Some(1));
+        engine.command(Transport::Playing);
+        let resume = engine.render(&mut rendered[..100], 1, Controls::default(), Instant::now());
+        assert_eq!(resume.peak, [0.0; 2]);
+        engine.command(Transport::Stopped);
+        let stopped = engine.render(&mut rendered[..100], 1, Controls::default(), Instant::now());
+        assert_eq!(stopped.pattern_step, None);
+    }
 
     #[test]
     fn play_pause_and_stop_follow_the_rendered_sample_clock() {

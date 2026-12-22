@@ -8,11 +8,13 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
 use soundedithor_instruments::DrumHit;
+use soundedithor_sequencer::PatternPlayback;
 
 use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, Snapshot, Transport};
 
 const COMMAND_CAPACITY: usize = 16;
 const SNAPSHOT_CAPACITY: usize = 32;
+const PATTERN_CAPACITY: usize = 4;
 const DEVICE_POLL: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -39,6 +41,7 @@ pub enum OutputStatus<'a> {
 
 struct Session {
     commands: Producer<Command>,
+    patterns: Producer<Option<PatternPlayback>>,
     snapshots: Consumer<Snapshot>,
     info: OutputInfo,
 }
@@ -88,6 +91,8 @@ pub struct AudioOutput {
     controls: Arc<SharedControls>,
     connection: Connection,
     snapshot: Snapshot,
+    pattern: Option<PatternPlayback>,
+    pattern_dirty: bool,
 }
 
 impl AudioOutput {
@@ -110,6 +115,8 @@ impl AudioOutput {
             controls,
             connection,
             snapshot: Snapshot::default(),
+            pattern: None,
+            pattern_dirty: false,
         }
     }
 
@@ -119,7 +126,9 @@ impl AudioOutput {
         {
             self.connection = connection;
             self.snapshot = Snapshot::default();
+            self.pattern_dirty |= self.pattern.is_some();
         }
+        self.flush_pattern();
         if let Connection::Ready(session) = &mut self.connection {
             let mut peak = [0.0_f32; 2];
             let mut clipping = false;
@@ -151,7 +160,27 @@ impl AudioOutput {
     }
 
     pub fn transport(&mut self, state: Transport) -> bool {
+        if state == Transport::Playing && !self.flush_pattern() {
+            return false;
+        }
         self.send(Command::Transport(state))
+    }
+
+    pub fn set_pattern(&mut self, pattern: Option<PatternPlayback>) {
+        if self.pattern != pattern {
+            self.pattern = pattern;
+            self.pattern_dirty = true;
+        }
+        self.flush_pattern();
+    }
+
+    fn flush_pattern(&mut self) -> bool {
+        if self.pattern_dirty
+            && let Connection::Ready(session) = &mut self.connection
+        {
+            self.pattern_dirty = session.patterns.push(self.pattern.clone()).is_err();
+        }
+        !self.pattern_dirty
     }
 
     pub fn preview_drum(&mut self, hit: DrumHit) -> bool {
@@ -341,6 +370,7 @@ fn build(
     name: &str,
 ) -> Result<(ActiveStream, Session), String> {
     let (commands, mut incoming) = RingBuffer::new(COMMAND_CAPACITY);
+    let (patterns, mut incoming_patterns) = RingBuffer::new(PATTERN_CAPACITY);
     let (mut telemetry, snapshots) = RingBuffer::new(SNAPSHOT_CAPACITY);
     let health = Arc::new(Health::default());
     let callback_health = Arc::clone(&health);
@@ -368,6 +398,16 @@ fn build(
                             Command::Transport(state) => engine.command(state),
                             Command::Preview(hit) => engine.preview(hit),
                         }
+                    }
+                    let mut latest = None;
+                    for _ in 0..PATTERN_CAPACITY {
+                        let Ok(pattern) = incoming_patterns.pop() else {
+                            break;
+                        };
+                        latest = Some(pattern);
+                    }
+                    if let Some(pattern) = latest {
+                        engine.set_pattern(pattern);
                     }
                     let mut snapshot = engine.render(data, channels, controls.load(), start);
                     snapshot.xruns = callback_health.xruns.load(Relaxed);
@@ -414,6 +454,7 @@ fn build(
         },
         Session {
             commands,
+            patterns,
             snapshots,
             info,
         },
@@ -486,12 +527,35 @@ mod tests {
             output.snapshot().state == Transport::Stopped && output.snapshot().frames == 0
         });
 
+        use soundedithor_instruments::Drum;
+        use soundedithor_sequencer::{Pattern, PatternId};
+        let id = PatternId(1);
+        let mut pattern = Pattern::empty(id);
+        pattern.lane_mut(drum).toggle(0);
+        let mut kit = Drum::ALL.map(Drum::defaults);
+        kit[drum.index()].pan = -100.0;
+        output.set_pattern(Some(PatternPlayback { pattern, kit }));
+        wait_for(&mut output, |output| {
+            output.snapshot().pattern_id == Some(id) && output.snapshot().peak == [0.0; 2]
+        });
+        assert!(output.transport(Transport::Playing));
+        wait_for(&mut output, |output| {
+            let snapshot = output.snapshot();
+            snapshot.pattern_step == Some(0) && snapshot.peak[0] > 0.0 && snapshot.peak[1] == 0.0
+        });
+        println!(
+            "Kinetik sequence at the first step: {:?}",
+            output.snapshot()
+        );
+
         for rate in [44_100, 48_000] {
             assert!(output.reconfigure(OutputSettings {
                 sample_rate: Some(rate),
                 buffer_frames: Some(256)
             }));
-            wait_for(&mut output, |output| output.snapshot().sample_rate > 0);
+            wait_for(&mut output, |output| {
+                output.snapshot().pattern_id == Some(id)
+            });
             assert_eq!(output.snapshot().state, Transport::Stopped);
             let OutputStatus::Ready(info) = output.status() else {
                 panic!("missing output info")

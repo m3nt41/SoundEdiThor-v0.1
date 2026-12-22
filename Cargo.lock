@@ -2733,6 +2733,7 @@ dependencies = [
  "rtrb",
  "soundedithor-dsp",
  "soundedithor-instruments",
+ "soundedithor-sequencer",
 ]
 
 [[package]]
@@ -2747,6 +2748,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "soundedithor-sequencer"
+version = "0.1.0"
+dependencies = [
+ "soundedithor-instruments",
+]
+
+[[package]]
 name = "soundedithor-ui"
 version = "0.1.0"
 dependencies = [
@@ -2754,6 +2762,7 @@ dependencies = [
  "serde",
  "soundedithor-audio",
  "soundedithor-instruments",
+ "soundedithor-sequencer",
 ]
 
 [[package]]

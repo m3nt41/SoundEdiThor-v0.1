@@ -1,6 +1,6 @@
 # SoundEdiThor
 
-Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. La ventana nativa contiene una distribución editable, un transporte conectado a la salida de audio de Windows y la batería procedural **Kinetik Drums**.
+Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. Puedes tocar **Kinetik Drums** y crear patrones de batería sincronizados con el transporte.
 
 ## Compilar y ejecutar en Windows
 
@@ -15,6 +15,14 @@ Cargo descarga dependencias durante la primera compilación. Con la caché prepa
 
 Para consultar la versión desde la consola, ejecuta `cargo run --locked -p soundedithor-app -- --version`.
 
+## Crear un patrón de batería
+
+1. Pulsa **Play** para escuchar **Starter pattern**. En **Sequencer**, haz clic en las celdas para activar o apagar pasos. Haz clic derecho en una celda para ajustar su **Velocity**.
+2. Elige **16**, **32** o **64 steps**. Cada grupo de cuatro pasos representa un pulso. **Swing** retrasa los pasos alternos. **M** silencia el canal y **S** activa solo. Los cambios de canal se aplican a los golpes siguientes.
+3. Usa **Manage** para crear un patrón vacío, duplicar, copiar, pegar en el patrón actual o eliminarlo. El selector cambia el patrón activo. Al cambiar de longitud, los pasos fuera del rango se recuperan al ampliar de nuevo.
+
+El borde violeta indica el paso actual. El patrón repite según su longitud. **Loop** controla el regreso del transporte al primer compás después del cuarto. En una vista estrecha, abre **Pattern** para ver los controles. Amplía el editor o desplaza la rejilla para ver más canales y pasos. Los patrones se conservan durante la sesión.
+
 ## Tocar Kinetik Drums
 
 1. Elige **Kinetik Drums** en **Browser**. Haz clic en los pads o usa las teclas `1` a `0`. Puedes tocarlos con el transporte detenido. Si estás editando un valor, termina la edición o haz clic en un pad para volver al teclado de la batería.
@@ -25,7 +33,7 @@ En una ventana pequeña puedes ampliar el editor con **Expand editor** o desplaz
 
 ## Reproducir el tono de prueba
 
-- Pulsa **Play** o `Space` para escuchar un tono de 220 Hz. **Pause** conserva la posición y **Stop** regresa al primer compás. El medidor muestra el pico y RMS de la salida. El control **Master** ajusta el nivel.
+- Activa **Test tone** en **Audio** y pulsa **Play** o `Space` para escuchar el tono de diagnóstico de 220 Hz. Desactívalo para volver a escuchar el patrón. **Pause** conserva la posición y **Stop** regresa al primer compás. El medidor muestra el pico y RMS de la salida. El control **Master** ajusta el nivel.
 - **Click** activa el metrónomo. Puedes editar **BPM** y activar **Loop** para repetir los primeros cuatro compases de 4/4.
 - **Audio** muestra el dispositivo predeterminado de Windows, la frecuencia, el formato y los datos de búfer disponibles. Permite solicitar 44,1 o 48 kHz y un tamaño de búfer. Si el dispositivo rechaza la solicitud, se usa su configuración compatible y el menú muestra el ajuste aplicado. **Reconnect audio** abre de nuevo la salida y deja el transporte detenido.
 
@@ -51,6 +59,8 @@ Para probar el audio en Windows, abre la aplicación, pulsa **Play**, verifica e
 Para validar las primitivas DSP sin abrir un dispositivo ni la ventana, ejecuta `cargo test --locked -p soundedithor-dsp`. Usa `cargo test --locked -p soundedithor-dsp --test aliasing -- --nocapture` para ver la medición de aliasing de sierra y cuadrada.
 
 Ejecuta `cargo test --locked -p soundedithor-instruments` para validar los diez sonidos sin hardware. La prueba `device_smoke` también verifica un golpe de Kinetik con panorama a la izquierda y el transporte detenido.
+
+`cargo test --locked -p soundedithor-sequencer` comprueba longitud, swing, velocity y mute/solo. La prueba del motor verifica el frame de inicio de un paso dentro de un bloque y la continuidad tras pausar. `device_smoke` comprueba también un golpe programado con el transporte en marcha.
 
 ## Documentación
 

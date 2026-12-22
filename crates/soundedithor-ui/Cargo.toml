@@ -9,3 +9,4 @@ eframe.workspace = true
 serde.workspace = true
 soundedithor-audio = { path = "../soundedithor-audio" }
 soundedithor-instruments = { path = "../soundedithor-instruments" }
+soundedithor-sequencer = { path = "../soundedithor-sequencer" }

@@ -7,6 +7,7 @@ use soundedithor_audio::{
     AudioOutput, Controls, MAX_BPM, MIN_BPM, OutputSettings, OutputStatus, Snapshot, Transport,
 };
 use soundedithor_instruments::DrumHit;
+use soundedithor_sequencer::PatternPlayback;
 
 use crate::{text, theme};
 
@@ -15,6 +16,7 @@ pub struct TransportPanel {
     settings: OutputSettings,
     controls: Controls,
     notice: Option<&'static str>,
+    test_tone: bool,
 }
 
 impl TransportPanel {
@@ -25,6 +27,7 @@ impl TransportPanel {
             settings,
             controls: Controls::default(),
             notice: None,
+            test_tone: false,
         }
     }
 
@@ -32,8 +35,14 @@ impl TransportPanel {
         self.output.preview_drum(hit)
     }
 
-    pub fn show(&mut self, parent: &mut Ui, rect: Rect) {
+    pub fn snapshot(&self) -> Snapshot {
+        self.output.snapshot()
+    }
+
+    pub fn show(&mut self, parent: &mut Ui, rect: Rect, pattern: PatternPlayback) {
         self.output.update();
+        self.output
+            .set_pattern((!self.test_tone).then_some(pattern));
         let snapshot = self.output.snapshot();
         let ready = matches!(self.output.status(), OutputStatus::Ready(_));
         let playing = snapshot.state == Transport::Playing;
@@ -79,7 +88,15 @@ impl TransportPanel {
             let (label, hint, action) = if playing {
                 (text::PAUSE, text::PAUSE_HINT, Transport::Paused)
             } else {
-                (text::PLAY, text::PLAY_HINT, Transport::Playing)
+                (
+                    text::PLAY,
+                    if self.test_tone {
+                        text::PLAY_HINT
+                    } else {
+                        text::PLAY_PATTERN_HINT
+                    },
+                    Transport::Playing,
+                )
             };
             if ui
                 .add(
@@ -208,6 +225,7 @@ impl TransportPanel {
         if compact {
             ui.horizontal(|ui| master_gain(ui, &mut self.controls.gain));
         }
+        ui.checkbox(&mut self.test_tone, text::TEST_TONE);
         ui.separator();
         let mut requested = self.settings;
         let can_reconfigure = !matches!(self.output.status(), OutputStatus::Starting);

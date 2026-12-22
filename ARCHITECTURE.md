@@ -47,6 +47,14 @@ La sierra y la cuadrada corrigen sus discontinuidades con PolyBLEP. El filtro re
 
 `DrumRack` prepara 24 ranuras de voz fijas y procesa solo las que tienen señal o una cola activa. Los bombos y el tom usan caída de pitch, la caja combina tonos con ruido filtrado, las palmadas combinan ráfagas y los hi-hats y la percusión metálica usan bancos de osciladores. Cada voz aplica envolvente, tono, saturación y paneo. Los hi-hats comparten un grupo de choke y Stop acorta las colas activas. Si se reutiliza una ranura, se desvanece su último nivel mientras comienza la voz nueva. La asignación, el choke y la síntesis trabajan sobre memoria ya preparada.
 
+## Secuenciador de pasos
+
+`soundedithor-sequencer` contiene el modelo de patrones y su reloj. Cada patrón tiene un identificador estable de sesión y una máscara de 64 pasos por canal, con velocidad por celda. El editor conserva los pasos ocultos cuando se acorta un patrón. Duplicar crea un identificador nuevo. Pegar reemplaza el contenido del patrón actual y conserva su identificador.
+
+La UI publica una copia de longitud fija del patrón y los parámetros de Kinetik en una cola SPSC de cuatro entradas. El callback adopta la copia más reciente al comienzo del bloque. Si la cola está llena, la interfaz conserva y reintenta su última edición. Al reabrir el dispositivo, el editor publica de nuevo el patrón activo y el transporte queda detenido.
+
+El reloj del patrón deriva los pasos del mismo acumulador que usa el transporte. El swing desplaza las semicorcheas alternas. En cada cruce se disparan las voces que corresponden a los pasos activos y a los flags de mute y solo. La lectura del paso actual acompaña al identificador del patrón en la telemetría. Pause conserva la posición, Stop la reinicia y los patrones se repiten según su longitud con el transporte en marcha.
+
 ## Grafo musical previsto
 
 La UI edita un modelo de proyecto y envía cambios al motor mediante colas SPSC acotadas. La preparación de grafos, buffers de delay y representaciones de secuencias ocurre fuera del callback. Para cambiar el grafo, el callback recibe una instancia preparada en un límite de bloque y devuelve la anterior para su liberación fuera del hilo de audio. La capacidad de la cola de devolución se reserva antes de publicar cada recambio. El productor gestiona la saturación de colas y conserva una ruta para cancelar voces activas.
