@@ -2,6 +2,11 @@
 
 ## 0.1.0 en desarrollo
 
+### Ajustes del secuenciador tras el Batch 06
+
+- Clic derecho para borrar pasos y `Shift` + clic para editar velocity. El menú Manage permite vaciar el patrón y deshacer el borrado.
+- El ritmo de ejemplo se llama **Starter beat** y puede cargarse en un patrón nuevo desde Manage. El indicador de reproducción tiene una sola marca sobre la rejilla.
+
 ### Batch 06
 
 - Sub Core 808 con glide monofónico y legato, Astra Synth polifónico y Graphite Atmos con modulación estéreo.

@@ -1,5 +1,11 @@
 # Estado del desarrollo
 
+## Ajustes del secuenciador tras el Batch 06
+
+Se incorporó el clic derecho para borrar un paso y `Shift` + clic para editar velocity. **Manage → Clear all steps** vacía el patrón actual con una opción de deshacer. **New blank pattern** y **New from starter beat** crean patrones independientes. Una marca sobre la rejilla indica el paso actual y, cuando el tono de diagnóstico está activo, el editor indica cómo volver a reproducir el patrón.
+
+Pasaron formato, `cargo check`, Clippy con `-D warnings` y 42 pruebas sin hardware. Las nuevas pruebas simulan los clics y cubren el borrado, la recuperación de pasos ocultos y la creación de una copia del ritmo inicial. Windows impidió sustituir el binario habitual, por lo que se verificó `soundedithor-sequencer.exe` a partir del ejecutable recién enlazado.
+
 ## Batch 06 · Sintetizadores y presets verificados
 
 - **Sub Core 808** con prioridad de última nota y glide al superponer o devolver notas, **Astra Synth** con polifonía configurable y **Graphite Atmos** con capas y modulación estéreo.

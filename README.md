@@ -17,11 +17,11 @@ Para consultar la versión desde la consola, ejecuta `cargo run --locked -p soun
 
 ## Crear un patrón de batería
 
-1. Pulsa **Play** para escuchar **Starter pattern**. En **Sequencer**, haz clic en las celdas para activar o apagar pasos. Haz clic derecho en una celda para ajustar su **Velocity**.
+1. **Starter beat** es un ritmo de ejemplo editable. Pulsa **Play** para escucharlo con **Test tone** desactivado en **Audio**. En **Sequencer**, el clic izquierdo alterna una celda, el clic derecho borra el paso y `Shift` + clic abre el control **Velocity**.
 2. Elige **16**, **32** o **64 steps**. Cada grupo de cuatro pasos representa un pulso. **Swing** retrasa los pasos alternos. **M** silencia el canal y **S** activa solo. Los cambios de canal se aplican a los golpes siguientes.
-3. Usa **Manage** para crear un patrón vacío, duplicar, copiar, pegar en el patrón actual o eliminarlo. El selector cambia el patrón activo. Al cambiar de longitud, los pasos fuera del rango se recuperan al ampliar de nuevo.
+3. En **Manage**, elige **New blank pattern** para empezar de cero o **New from starter beat** para abrir otra copia del ritmo de ejemplo. **Clear all steps** vacía el patrón actual, incluidos los pasos ocultos. **Undo clear steps** permite recuperar el contenido previo antes de editar el patrón. El mismo menú permite duplicar, copiar, pegar y eliminar patrones.
 
-El borde violeta indica el paso actual. El patrón repite según su longitud. **Loop** controla el regreso del transporte al primer compás después del cuarto. En una vista estrecha, abre **Pattern** para ver los controles. Amplía el editor o desplaza la rejilla para ver más canales y pasos. Los patrones se conservan durante la sesión.
+La marca violeta sobre la primera fila indica el paso actual. El relleno violeta de las celdas indica los golpes programados. El patrón repite según su longitud. **Loop** controla el regreso del transporte al primer compás después del cuarto. En una vista estrecha, abre **Pattern** para ver los controles. Amplía el editor o desplaza la rejilla para ver más canales y pasos. Los patrones se conservan durante la sesión.
 
 ## Tocar Kinetik Drums
 

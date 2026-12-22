@@ -26,6 +26,13 @@ pub struct SequencerPanel {
     selected: usize,
     next_id: u64,
     clipboard: Option<Pattern>,
+    last_clear: Option<(Pattern, Pattern)>,
+}
+
+enum NewPattern {
+    Blank,
+    Starter,
+    Duplicate,
 }
 
 impl Default for SequencerPanel {
@@ -35,6 +42,7 @@ impl Default for SequencerPanel {
             selected: 0,
             next_id: 2,
             clipboard: None,
+            last_clear: None,
         }
     }
 }
@@ -47,18 +55,43 @@ impl SequencerPanel {
         }
     }
 
-    fn add(&mut self, duplicate: bool) {
+    fn add(&mut self, source: NewPattern) {
         let id = PatternId(self.next_id);
         self.next_id += 1;
-        let pattern = if duplicate {
-            let mut copy = self.patterns[self.selected].clone();
-            copy.id = id;
-            copy
-        } else {
-            Pattern::empty(id)
+        let pattern = match source {
+            NewPattern::Blank => Pattern::empty(id),
+            NewPattern::Starter => Pattern::starter(id),
+            NewPattern::Duplicate => {
+                let mut copy = self.patterns[self.selected].clone();
+                copy.id = id;
+                copy
+            }
         };
         self.patterns.push(pattern);
         self.selected = self.patterns.len() - 1;
+    }
+
+    fn clear_steps(&mut self) {
+        let pattern = &mut self.patterns[self.selected];
+        if pattern.has_steps() {
+            let before = pattern.clone();
+            pattern.clear_steps();
+            self.last_clear = Some((before, pattern.clone()));
+        }
+    }
+
+    fn can_undo_clear(&self) -> bool {
+        self.last_clear
+            .as_ref()
+            .is_some_and(|(_, cleared)| cleared == &self.patterns[self.selected])
+    }
+
+    fn undo_clear(&mut self) {
+        if self.can_undo_clear()
+            && let Some((before, _)) = self.last_clear.take()
+        {
+            self.patterns[self.selected] = before;
+        }
     }
 
     fn paste(&mut self) {
@@ -72,7 +105,7 @@ impl SequencerPanel {
     fn delete(&mut self) {
         self.patterns.remove(self.selected);
         if self.patterns.is_empty() {
-            self.add(false);
+            self.add(NewPattern::Blank);
         } else {
             self.selected = self.selected.min(self.patterns.len() - 1);
         }
@@ -85,14 +118,20 @@ impl SequencerPanel {
                 for (index, pattern) in self.patterns.iter().enumerate() {
                     ui.selectable_value(&mut self.selected, index, pattern_name(pattern.id));
                 }
-            });
+            })
+            .response
+            .on_hover_text(text::PATTERN_HINT);
         ui.menu_button(text::PATTERN_ACTIONS, |ui| {
             if ui.button(text::NEW_PATTERN).clicked() {
-                self.add(false);
+                self.add(NewPattern::Blank);
+                ui.close();
+            }
+            if ui.button(text::NEW_FROM_STARTER).clicked() {
+                self.add(NewPattern::Starter);
                 ui.close();
             }
             if ui.button(text::DUPLICATE_PATTERN).clicked() {
-                self.add(true);
+                self.add(NewPattern::Duplicate);
                 ui.close();
             }
             if ui.button(text::COPY_PATTERN).clicked() {
@@ -107,6 +146,20 @@ impl SequencerPanel {
                 ui.close();
             }
             ui.separator();
+            if ui
+                .add_enabled(
+                    self.patterns[self.selected].has_steps(),
+                    Button::new(text::CLEAR_STEPS),
+                )
+                .clicked()
+            {
+                self.clear_steps();
+                ui.close();
+            }
+            if self.can_undo_clear() && ui.button(text::UNDO_CLEAR_STEPS).clicked() {
+                self.undo_clear();
+                ui.close();
+            }
             if ui.button(text::DELETE_PATTERN).clicked() {
                 self.delete();
                 ui.close();
@@ -134,7 +187,17 @@ impl SequencerPanel {
         .on_hover_text(text::SWING_HINT);
     }
 
-    pub fn grid(&mut self, ui: &mut Ui, drums: &mut DrumPanel, snapshot: Snapshot) {
+    pub fn grid(
+        &mut self,
+        ui: &mut Ui,
+        drums: &mut DrumPanel,
+        snapshot: Snapshot,
+        test_tone: bool,
+    ) {
+        if test_tone {
+            ui.colored_label(theme::METER_WARNING, text::TEST_TONE_ACTIVE)
+                .on_hover_text(text::TEST_TONE_ACTIVE_HINT);
+        }
         ui.separator();
         let pattern = &mut self.patterns[self.selected];
         let current_step = (snapshot.pattern_id == Some(pattern.id))
@@ -210,7 +273,9 @@ impl SequencerPanel {
                                 if step != 0 && step % 4 == 0 {
                                     ui.add_space(theme::TIGHT);
                                 }
-                                if step_cell(ui, drum, lane, step, current_step == Some(step)) {
+                                let marker = drum == CHANNELS[0] && current_step == Some(step);
+                                let response = step_cell(ui, drum, lane, step, marker);
+                                if response.clicked() || response.secondary_clicked() {
                                     drums.select(drum);
                                 }
                             }
@@ -229,7 +294,13 @@ fn pattern_name(id: PatternId) -> String {
     }
 }
 
-fn step_cell(ui: &mut Ui, drum: Drum, lane: &mut Lane, step: usize, current: bool) -> bool {
+fn step_cell(
+    ui: &mut Ui,
+    drum: Drum,
+    lane: &mut Lane,
+    step: usize,
+    marker: bool,
+) -> egui::Response {
     let mut velocity = lane.velocity(step);
     let enabled = lane.enabled(step);
     let label = if enabled {
@@ -237,11 +308,15 @@ fn step_cell(ui: &mut Ui, drum: Drum, lane: &mut Lane, step: usize, current: boo
     } else {
         String::new()
     };
-    let mut button = Button::new(RichText::new(label).monospace().size(9.0)).selected(enabled);
-    if current {
-        button = button.stroke(Stroke::new(1.0, theme::ACCENT));
-    }
+    let button = Button::new(RichText::new(label).monospace().size(9.0)).selected(enabled);
     let response = ui.add_sized([CELL_WIDTH, ROW_HEIGHT], button);
+    if marker {
+        ui.painter().hline(
+            response.rect.shrink(2.0).x_range(),
+            response.rect.top() - 2.0,
+            Stroke::new(2.0, theme::ACCENT),
+        );
+    }
     response.widget_info(|| {
         egui::WidgetInfo::selected(
             egui::Role::CheckBox,
@@ -259,19 +334,29 @@ fn step_cell(ui: &mut Ui, drum: Drum, lane: &mut Lane, step: usize, current: boo
         ));
         ui.label(text::STEP_HINT);
     });
-    response.context_menu(|ui| {
-        ui.label(text::VELOCITY);
-        if ui
-            .add(egui::DragValue::new(&mut velocity).range(1..=127))
-            .changed()
-        {
-            lane.set_velocity(step, velocity);
-        }
-    });
-    if response.clicked() {
+    let shifted = ui.input(|input| input.modifiers.shift);
+    let edit_velocity = response.clicked() && shifted;
+    let secondary = response.secondary_clicked();
+    let popup_state =
+        (response.clicked() || secondary).then_some(egui::SetOpenCommand::Bool(edit_velocity));
+    egui::Popup::menu(&response)
+        .open_memory(popup_state)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show(|ui| {
+            ui.label(text::VELOCITY);
+            if ui
+                .add(egui::DragValue::new(&mut velocity).range(1..=127))
+                .changed()
+            {
+                lane.set_velocity(step, velocity);
+            }
+        });
+    if secondary {
+        lane.erase(step);
+    } else if response.clicked() && !edit_velocity {
         lane.toggle(step);
     }
-    response.clicked() || response.secondary_clicked()
+    response
 }
 
 #[cfg(test)]
@@ -283,12 +368,12 @@ mod tests {
         let mut editor = SequencerPanel::default();
         editor.patterns[0].length = PatternLength::Steps64;
         editor.patterns[0].lane_mut(Drum::Tom).toggle(63);
-        editor.add(true);
+        editor.add(NewPattern::Duplicate);
         assert_eq!(editor.selected, 1);
         assert_ne!(editor.patterns[0].id, editor.patterns[1].id);
         assert!(editor.patterns[1].lane(Drum::Tom).enabled(63));
         editor.clipboard = Some(editor.patterns[1].clone());
-        editor.add(false);
+        editor.add(NewPattern::Blank);
         let target = editor.patterns[2].id;
         assert!(!editor.patterns[2].lane(Drum::Tom).enabled(63));
         editor.paste();
@@ -301,5 +386,101 @@ mod tests {
         assert_eq!(editor.selected, 0);
         assert_ne!(editor.patterns[0].id, target);
         assert!(!editor.patterns[0].lane(Drum::Tom).enabled(63));
+    }
+
+    #[test]
+    fn clearing_and_undoing_preserves_settings_and_recovers_hidden_steps() {
+        let mut editor = SequencerPanel::default();
+        let pattern = &mut editor.patterns[0];
+        pattern.swing = 35;
+        let lane = pattern.lane_mut(Drum::Tom);
+        lane.muted = true;
+        lane.solo = true;
+        lane.toggle(63);
+        lane.set_velocity(63, 47);
+        let original = pattern.clone();
+        editor.clear_steps();
+        let cleared = &editor.patterns[0];
+        assert!(!cleared.has_steps());
+        assert_eq!(cleared.length, original.length);
+        assert_eq!(cleared.swing, original.swing);
+        assert!(cleared.lane(Drum::Tom).muted && cleared.lane(Drum::Tom).solo);
+        editor.undo_clear();
+        assert_eq!(editor.patterns[0], original);
+
+        editor.clear_steps();
+        editor.patterns[0].lane_mut(Drum::Clap).toggle(3);
+        editor.undo_clear();
+        assert!(editor.patterns[0].lane(Drum::Clap).enabled(3));
+        assert!(!editor.patterns[0].lane(Drum::Tom).enabled(63));
+
+        editor.add(NewPattern::Starter);
+        assert_ne!(editor.patterns[1].id, original.id);
+        assert!(editor.patterns[1].lane(Drum::Classic808).enabled(0));
+        assert!(editor.patterns[0].lane(Drum::Clap).enabled(3));
+    }
+
+    #[test]
+    fn pointer_erases_steps_and_shift_click_keeps_velocity_editing_available() {
+        let mut lane = Lane::default();
+        lane.toggle(0);
+        let ctx = egui::Context::default();
+        let mut position = egui::Pos2::ZERO;
+        let mut frame = |lane: &mut Lane, events| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |ui| {
+                position = step_cell(ui, Drum::Tom, lane, 0, false).rect.center();
+            })
+            .textures_delta
+            .clear();
+            position
+        };
+        let position = frame(&mut lane, vec![]);
+        let click = |frame: &mut dyn FnMut(&mut Lane, Vec<egui::Event>) -> egui::Pos2,
+                     lane: &mut Lane,
+                     button,
+                     modifiers| {
+            for pressed in [true, false] {
+                frame(
+                    lane,
+                    vec![
+                        egui::Event::ModifiersChanged(modifiers),
+                        egui::Event::PointerMoved(position),
+                        egui::Event::PointerButton {
+                            pos: position,
+                            button,
+                            pressed,
+                            modifiers,
+                        },
+                    ],
+                );
+            }
+        };
+        click(
+            &mut frame,
+            &mut lane,
+            egui::PointerButton::Secondary,
+            egui::Modifiers::NONE,
+        );
+        assert!(!lane.enabled(0));
+        assert!(!egui::Popup::is_any_open(&ctx));
+        click(
+            &mut frame,
+            &mut lane,
+            egui::PointerButton::Secondary,
+            egui::Modifiers::NONE,
+        );
+        assert!(!lane.enabled(0));
+        click(
+            &mut frame,
+            &mut lane,
+            egui::PointerButton::Primary,
+            egui::Modifiers::SHIFT,
+        );
+        assert!(!lane.enabled(0));
+        assert!(egui::Popup::is_any_open(&ctx));
     }
 }

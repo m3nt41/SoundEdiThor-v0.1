@@ -44,4 +44,4 @@ El tema se aplica a la barra de vista, cabeceras, menús y divisores. El navegad
 
 Los pads de Kinetik muestran el nombre del sonido y su tecla. El acento marca el pad cuyos parámetros aparecen en el inspector. La rejilla se adapta al ancho del editor y el inspector pasa a una columna cuando sus valores necesitan más espacio.
 
-El secuenciador separa los grupos de cuatro pasos por pulso. El relleno destaca las celdas activas y muestra su velocidad. Un borde violeta marca la columna que reproduce el reloj de audio. Cada fila permite seleccionar su canal y alternar mute y solo.
+El secuenciador separa los grupos de cuatro pasos por pulso. El relleno destaca las celdas activas y muestra su velocidad. Una marca violeta sobre la primera fila indica el paso que reproduce el reloj de audio. Cada fila permite seleccionar su canal y alternar mute y solo.

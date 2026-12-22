@@ -43,6 +43,10 @@ impl TransportPanel {
         self.output.snapshot()
     }
 
+    pub fn test_tone_enabled(&self) -> bool {
+        self.test_tone
+    }
+
     pub fn show(&mut self, parent: &mut Ui, rect: Rect, pattern: PatternPlayback) {
         self.output.update();
         self.output

@@ -56,6 +56,12 @@ impl Lane {
         }
     }
 
+    pub fn erase(&mut self, step: usize) {
+        if step < MAX_STEPS {
+            self.enabled &= !(1 << step);
+        }
+    }
+
     pub fn velocity(&self, step: usize) -> u8 {
         self.velocity.get(step).copied().unwrap_or(0)
     }
@@ -109,6 +115,18 @@ impl Pattern {
 
     pub fn lane_mut(&mut self, drum: Drum) -> &mut Lane {
         &mut self.lanes[drum.index()]
+    }
+
+    pub fn has_steps(&self) -> bool {
+        self.lanes.iter().any(|lane| lane.enabled != 0)
+    }
+
+    /// Clear all programmed hits, including hidden steps, while keeping channel settings.
+    pub fn clear_steps(&mut self) {
+        for lane in &mut self.lanes {
+            lane.enabled = 0;
+            lane.velocity = [100; MAX_STEPS];
+        }
     }
 }
 

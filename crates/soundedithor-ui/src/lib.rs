@@ -222,7 +222,12 @@ impl Workspace {
                 .transport
                 .as_ref()
                 .map_or_else(Default::default, transport::TransportPanel::snapshot);
-            self.sequencer.grid(&mut editor, &mut self.drums, snapshot);
+            let test_tone = self
+                .transport
+                .as_ref()
+                .is_some_and(transport::TransportPanel::test_tone_enabled);
+            self.sequencer
+                .grid(&mut editor, &mut self.drums, snapshot, test_tone);
         }
     }
 
