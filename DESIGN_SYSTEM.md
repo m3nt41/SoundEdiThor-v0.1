@@ -47,3 +47,11 @@ Los pads de Kinetik muestran el nombre del sonido y su tecla. El acento marca el
 El secuenciador separa los grupos de cuatro pasos por pulso. El relleno destaca las celdas activas y muestra su velocidad. Una marca violeta sobre la primera fila indica el paso que reproduce el reloj de audio. Cada fila permite seleccionar su canal y alternar mute y solo.
 
 El Piano Roll alinea el teclado vertical con las filas y mantiene la regla de compases visible al desplazar la cuadrícula. El relleno de las notas varía con la velocity. Un borde claro indica selección y una marca en el extremo derecho indica dónde arrastrar para cambiar la duración. La regla muestra el cursor de pegado en violeta y el cursor de reproducción en claro.
+
+## Navegación entre editores
+
+Estas reglas guían la revisión de diseño al inicio del Batch 08. La referencia de FL Studio se usa para estudiar la ubicación del arreglo y el acceso a los editores. El tema, la tipografía y los componentes siguen el sistema visual de SoundEdiThor.
+
+- **Step Sequencer** y **Piano Roll** tienen accesos propios en el panel de edición, disponibles sin elegir un sonido en el **Browser**. Si falta un patrón para editar, el estado vacío explica cómo empezar.
+- El **Browser** permite elegir sonidos y el **Inspector** muestra los parámetros de la selección. Cambiar de sonido mantiene visible el editor activo.
+- El **Arrangement** presenta las pistas y los clips en la línea de tiempo. Al abrir un clip, se activa el editor que puede editar su contenido.

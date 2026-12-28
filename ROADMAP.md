@@ -12,7 +12,7 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 | 05 · Step Sequencer · Completado | 04 | Patrones de 16, 32 y 64 pasos con velocity, swing, mute, solo, copiar, pegar, duplicar y eliminar. Reproducción comprobada con el reloj de audio y la salida WASAPI. |
 | 06 · Sintetizadores y presets · Completado | 03, 05 | Sub Core 808 con legato y glide, Astra, Graphite, 30 presets de fábrica y presets de usuario editables y persistentes. |
 | 07 · Piano Roll · Completado | 06 | Crear y transformar notas con snap, zoom y velocity, editar selección múltiple y previsualizar con teclado. Verificadas la liberación de notas al perder el foco y la reproducción sincronizada con Kinetik. |
-| 08 · Arrangement | 05, 07 | Pistas y clips editables, patrón y canción, scroll, zoom, snap y regiones de loop. Verificar sincronía y operaciones sobre IDs estables. |
+| 08 · Arrangement | 05, 07 | Empezar con una revisión de diseño y navegación. Dar acceso independiente a Step Sequencer y Piano Roll. Añadir pistas y clips editables, patrón y canción, scroll, zoom, snap y regiones de loop. Verificar sincronía y operaciones sobre IDs estables. |
 | 09 · Mixer | 08 | Canales por pista y maestro, fader en dB, pan, mute, solo, nivel estéreo y clipping reales. Validar con múltiples pistas. |
 | 10 · Efectos | 03, 09 | Delay, reverb, chorus, saturación, filtro y limitador nativos. Editar el orden y bypass. Verificar medidores, forma de onda y FFT fuera del callback. |
 | 11 · Persistencia | 08, 10 | Nuevo, abrir y guardar `.sedth`, recientes, historial y recuperación. Probar round trip y recuperación segura después de una escritura interrumpida. |
@@ -27,3 +27,9 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 3. Construir el marco de cinco zonas. Verificar plegado lateral, redimensionado y ampliación del editor, foco y uso con teclado. Usar estados vacíos donde aún no existan datos editables. Incorporar las pestañas de cada editor al entrar su función en el roadmap.
 4. Persistir preferencias propias de layout como anchuras, alturas y visibilidad. Comprobar restauración al reabrir, valores ausentes o inválidos y adaptación al cambiar tamaño o DPI. Dejar los perfiles de trabajo preparados para activar sus paneles a medida que se implementen.
 5. Ejecutar formato, check, análisis y pruebas con el límite de Cargo. Validar el arranque, contraste, navegación, densidad y reinicio a 1366 × 768 y una resolución superior. Registrar las comprobaciones de hardware que puedan realizarse y actualizar el estado del batch.
+
+## Plan del Batch 08
+
+1. Antes de implementar el Arrangement, revisar el recorrido de elegir un sonido, editar un patrón y colocarlo en la línea de tiempo. Usar FL Studio como referencia para la ubicación de las zonas y la navegación entre ellas. Mantener la identidad visual de SoundEdiThor y las reglas de [composición y navegación](DESIGN_SYSTEM.md#navegación-entre-editores).
+2. Dar a **Step Sequencer** y **Piano Roll** accesos propios, disponibles sin seleccionar un sonido en el **Browser**. Cambiar de sonido conserva el editor activo. Abrir un clip desde el **Arrangement** lleva al editor correspondiente.
+3. Una vez que el arreglo admita clips, probar el recorrido completo con un ritmo y una melodía. Comprobar que se pueda volver a cada editor, cambiar el sonido y retomar el trabajo en el arreglo.
