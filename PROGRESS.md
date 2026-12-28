@@ -1,5 +1,19 @@
 # Estado del desarrollo
 
+## Batch 09 · Mixer verificado
+
+- Cada pista del Arrangement tiene fader en dB, paneo, mute, solo y su propia lectura estéreo. El maestro comparte la ganancia y el mute con la barra superior y permanece a la derecha del mixer.
+- El motor aplica los ajustes de mezcla por ID de pista con rampas cortas. Los faders y los cambios de orden conservan la reproducción en curso. Los medidores muestran pico y RMS, con clipping por canal y en el maestro.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Formato, `cargo check`, Clippy con `-D warnings` y compilación de Windows | Correctos. El ejecutable muestra `SoundEdiThor 0.1.0`. |
+| `cargo test --workspace --locked --offline --jobs 1` | 61 pruebas sin hardware. Cubren las rampas de fader y paneo, mute, solo, continuidad de las voces, clipping de la suma, IDs de medición y navegación entre mixer y editor. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | Realtek/WASAPI reprodujo dos pistas a 44,1 y 48 kHz. Se verificaron sus niveles independientes, solo con paneo a la derecha y los medidores de pista con master en silencio. El controlador reportó cero interrupciones durante la prueba. |
+| Ventana nativa | Mixer y Arrangement visibles a 1366 × 768. Se comprobaron los controles M y S, el regreso al editor y la expansión del mixer a 970 × 720 con la interfaz al 150 %. Las instancias de prueba se cerraron. |
+
+La [guía de mezcla](README.md#mezclar-pistas) explica cómo reproducir dos pistas, ajustar sus niveles y comprobar el master.
+
 ## Batch 08 · Arrangement verificado
 
 - El **Arrangement** admite hasta 16 pistas con instrumento, nombre y color, y clips de batería y notas. Los clips se pueden colocar, mover, duplicar, redimensionar, editar y borrar. La línea de tiempo admite snap, zoom, desplazamiento y regiones de loop.
@@ -14,6 +28,8 @@
 | Ventana nativa | A 1366 × 768 se colocaron dos clips, se cambió el sonido en el Browser con el Piano Roll abierto y se abrió el clip melódico desde el arreglo. A 970 × 720 y escala del 150 % se verificaron las pestañas fijas y la expansión del editor. Las ventanas de prueba se cerraron. |
 
 La [guía del Arrangement](README.md#organizar-patrones-en-el-arrangement) describe cómo montar un ritmo y una melodía, probar el cambio de modo y repetir una región.
+
+El usuario probó el arreglo e indicó que la navegación mejoró con los editores independientes.
 
 ## Batch 07 · Piano Roll verificado
 

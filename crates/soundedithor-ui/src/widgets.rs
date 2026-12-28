@@ -11,6 +11,7 @@ pub enum PanelIcon {
     Arrangement,
     Editor,
     Inspector,
+    Mixer,
 }
 
 impl PanelIcon {
@@ -37,6 +38,13 @@ impl PanelIcon {
                     ],
                     stroke,
                 );
+            }
+            Self::Mixer => {
+                for (index, y) in [-2.5, 2.0, -1.0].into_iter().enumerate() {
+                    let x = center.x - 4.0 + index as f32 * 4.0;
+                    painter.vline(x, (area.top() + 2.0)..=(area.bottom() - 2.0), stroke);
+                    painter.hline((x - 1.4)..=(x + 1.4), center.y + y, stroke);
+                }
             }
         }
     }

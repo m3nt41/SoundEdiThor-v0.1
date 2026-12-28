@@ -8,7 +8,10 @@ use soundedithor_sequencer::{
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::song::{SongEngine, native_ticks, play_piano};
+use crate::{
+    mix::{MAX_FADER_GAIN, Meter, MeterAccumulator, StereoGain, TrackMeters, TrackMixes},
+    song::{SongEngine, native_ticks, play_piano},
+};
 
 pub const MIN_BPM: u16 = 40;
 pub const MAX_BPM: u16 = 240;
@@ -37,6 +40,8 @@ pub struct Controls {
     pub looping: bool,
     pub metronome: bool,
     pub gain: f32,
+    pub master_pan: f32,
+    pub master_mute: bool,
 }
 
 impl Default for Controls {
@@ -47,6 +52,8 @@ impl Default for Controls {
             looping: false,
             metronome: false,
             gain: 0.5,
+            master_pan: 0.0,
+            master_mute: false,
         }
     }
 }
@@ -62,6 +69,7 @@ pub struct Snapshot {
     pub peak: [f32; 2],
     pub rms: [f32; 2],
     pub clipping: bool,
+    pub track_meters: TrackMeters,
     pub load: f32,
     pub xruns: u32,
     pub pattern_id: Option<PatternId>,
@@ -71,6 +79,14 @@ pub struct Snapshot {
 }
 
 impl Snapshot {
+    pub fn master_meter(&self) -> Meter {
+        Meter {
+            peak: self.peak,
+            rms: self.rms,
+            clipping: self.clipping,
+        }
+    }
+
     pub fn musical_position(self) -> (u64, u64, u64) {
         (
             self.beats / BEATS_PER_BAR + 1,
@@ -96,7 +112,7 @@ pub(crate) struct Engine {
     click_level: LinearRamp,
     click_frames: u32,
     beat_start: bool,
-    gain: LinearRamp,
+    master: StereoGain,
     transport_level: LinearRamp,
     tone_level: LinearRamp,
     gain_frames: u32,
@@ -128,7 +144,7 @@ impl Engine {
             click_level: LinearRamp::new(0.0),
             click_frames: (rate / 40).max(1),
             beat_start: true,
-            gain: LinearRamp::new(0.0),
+            master: StereoGain::new(0.0),
             transport_level: LinearRamp::new(0.0),
             tone_level: LinearRamp::new(0.0),
             gain_frames: seconds_to_frames(0.008, rate).max(1),
@@ -188,6 +204,10 @@ impl Engine {
 
     pub fn set_song(&mut self, song: Arc<SongPlayback>) -> Option<Arc<SongPlayback>> {
         self.song.replace(song)
+    }
+
+    pub fn set_mix(&mut self, mix: TrackMixes) {
+        self.song.set_mix(mix);
     }
 
     pub fn preview(&mut self, hit: DrumHit) {
@@ -282,7 +302,13 @@ impl Engine {
             }
         }
         let playing = self.state == Transport::Playing;
-        self.gain.set_target(controls.gain, self.gain_frames);
+        let master_gain = if controls.master_mute || !controls.gain.is_finite() {
+            0.0
+        } else {
+            controls.gain.clamp(0.0, MAX_FADER_GAIN)
+        };
+        self.master
+            .set(master_gain, controls.master_pan, self.gain_frames);
         self.transport_level
             .set_target(if playing { 1.0 } else { 0.0 }, self.gain_frames);
         self.tone_level.set_target(
@@ -294,9 +320,8 @@ impl Engine {
             self.gain_frames,
         );
         let rate = self.rate as f32;
-        let mut peak = [0.0_f32; 2];
-        let mut energy = [0.0; 2];
-        let mut clipping = false;
+        let mut master_meter = MeterAccumulator::default();
+        self.song.begin_meter_block();
 
         let mut buffer = data.chunks_exact_mut(channels);
         let count = buffer.len();
@@ -341,7 +366,6 @@ impl Engine {
                     self.audition.event(SynthEvent::ReleaseAll);
                 }
             }
-            let gain = self.gain.tick();
             let transport_level = self.transport_level.tick();
             let click_level = self.click_level.value();
             self.click_level.tick();
@@ -360,26 +384,20 @@ impl Engine {
             let audition = self.audition.tick();
             let song = self.song.tick();
             let stereo = std::array::from_fn::<_, 2, _>(|channel| {
-                (sample
+                sample
                     + drums[channel]
                     + synth[channel]
                     + piano[channel]
                     + audition[channel]
-                    + song[channel])
-                    * gain
+                    + song[channel]
             });
-            let limited = stereo.map(clip_sample);
-            for (channel, (value, clipped)) in limited.into_iter().enumerate() {
-                clipping |= clipped;
-                let peak = &mut peak[channel];
-                *peak = peak.max(value.abs());
-                energy[channel] += value * value;
-            }
+            let stereo = self.master.process(stereo);
+            master_meter.observe(stereo);
             if channels == 1 {
                 frame[0] = T::from_sample(clip_sample((stereo[0] + stereo[1]) * 0.5).0);
             } else {
-                frame[0] = T::from_sample(limited[0].0);
-                frame[1] = T::from_sample(limited[1].0);
+                frame[0] = T::from_sample(clip_sample(stereo[0]).0);
+                frame[1] = T::from_sample(clip_sample(stereo[1]).0);
             }
             frame
                 .iter_mut()
@@ -411,6 +429,7 @@ impl Engine {
             let ratio = start.elapsed().as_secs_f32() * rate / count as f32;
             self.load += (ratio - self.load) * 0.1;
         }
+        let master_meter = master_meter.read(count);
         Snapshot {
             state: self.state,
             mode: self.mode,
@@ -418,9 +437,10 @@ impl Engine {
             sample_rate: self.rate,
             beats: self.ticks / self.ticks_per_beat,
             beat_hundredths: (self.ticks % self.ticks_per_beat) * 100 / self.ticks_per_beat,
-            peak,
-            rms: energy.map(|value| (value / count.max(1) as f32).sqrt()),
-            clipping,
+            peak: master_meter.peak,
+            rms: master_meter.rms,
+            clipping: master_meter.clipping,
+            track_meters: self.song.meters(count),
             load: self.load,
             xruns: 0,
             pattern_id: self
@@ -442,6 +462,204 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn track_faders_pan_mute_and_solo_keep_song_voices_independent() {
+        use crate::mix::{TrackMeter, TrackMix};
+        use soundedithor_instruments::SynthParam;
+        use soundedithor_sequencer::{
+            Arrangement, ClipSource, Instrument, MixSettings, PianoPattern, SUPPORTED_TRACKS,
+            SongPattern, TICKS_PER_BAR, TrackId,
+        };
+
+        let left = ClipSource::Piano(PatternId(1));
+        let right = ClipSource::Piano(PatternId(2));
+        let instrument = Instrument::Synth(SynthKind::Astra);
+        let mut arrangement = Arrangement::default();
+        let left_id = arrangement.add_track(instrument, "Left".into(), 0).unwrap();
+        let right_id = arrangement
+            .add_track(instrument, "Right".into(), 1)
+            .unwrap();
+        arrangement
+            .insert(left_id, left, 0, 2 * TICKS_PER_BAR)
+            .unwrap();
+        arrangement
+            .insert(right_id, right, 0, 2 * TICKS_PER_BAR)
+            .unwrap();
+        let mut patch = SynthPatch::default();
+        patch.set(SynthParam::Attack, 2.0);
+        patch.set(SynthParam::Sustain, 100.0);
+        let score = Arc::new(SongPlayback::compile(&arrangement, |_, source| {
+            let mut phrase = PianoPattern::default();
+            phrase.insert(
+                if source == left { 60 } else { 67 },
+                0,
+                2 * TICKS_PER_BAR,
+                100,
+            )?;
+            Some(SongPattern::Piano(Box::new(
+                phrase.compile(SynthKind::Astra, patch),
+            )))
+        }));
+        let mut left_mix = MixSettings {
+            pan: -1.0,
+            ..Default::default()
+        };
+        let mut right_mix = MixSettings {
+            pan: 1.0,
+            ..Default::default()
+        };
+        let mix = |left, right| {
+            let mut channels = [None; SUPPORTED_TRACKS];
+            channels[0] = Some(TrackMix {
+                id: right_id,
+                settings: right,
+            });
+            channels[1] = Some(TrackMix {
+                id: left_id,
+                settings: left,
+            });
+            channels
+        };
+        let reading = |snapshot: Snapshot, id: TrackId| {
+            let TrackMeter { meter, .. } = snapshot
+                .track_meters
+                .iter()
+                .flatten()
+                .find(|channel| channel.id == id)
+                .copied()
+                .unwrap();
+            meter
+        };
+        let controls = Controls {
+            mode: PlaybackMode::Song,
+            ..Default::default()
+        };
+        let start = || {
+            let mut engine = Engine::new(8_000);
+            engine.set_song(Arc::clone(&score));
+            engine.set_mix(mix(left_mix, right_mix));
+            engine.command(Transport::Playing);
+            engine
+        };
+        let mut engine = start();
+        let mut reference = start();
+        let mut stereo = [0.0_f32; 2048];
+        let mut unchanged = [0.0_f32; 2048];
+        let first = engine.render(&mut stereo, 2, controls, Instant::now());
+        reference.render(&mut unchanged, 2, controls, Instant::now());
+        assert_eq!(stereo, unchanged);
+        assert_eq!(reading(first, left_id).peak[1], 0.0);
+        assert_eq!(reading(first, right_id).peak[0], 0.0);
+        assert!(first.peak.iter().all(|peak| *peak > 0.001));
+
+        left_mix.gain_db = -6.0206;
+        engine.set_mix(mix(left_mix, right_mix));
+        let attenuated = engine.render(&mut stereo, 2, controls, Instant::now());
+        reference.render(&mut unchanged, 2, controls, Instant::now());
+        assert_eq!(attenuated.frames, first.frames + 1024);
+        for (changed, original) in stereo.as_chunks::<2>().0[64..]
+            .iter()
+            .zip(&unchanged.as_chunks::<2>().0[64..])
+        {
+            assert!((changed[0] - original[0] * 0.5).abs() < 0.00001);
+            assert_eq!(changed[1], original[1]);
+        }
+
+        right_mix.solo = true;
+        engine.set_mix(mix(left_mix, right_mix));
+        engine.render(&mut stereo, 2, controls, Instant::now());
+        let isolated = engine.render(&mut stereo, 2, controls, Instant::now());
+        assert_eq!(reading(isolated, left_id).peak, [0.0; 2]);
+        assert!(reading(isolated, right_id).rms[1] > 0.001);
+
+        right_mix.mute = true;
+        engine.set_mix(mix(left_mix, right_mix));
+        engine.render(&mut stereo, 2, controls, Instant::now());
+        let left_only = engine.render(&mut stereo, 2, controls, Instant::now());
+        assert!(reading(left_only, left_id).rms[0] > 0.001);
+        assert_eq!(reading(left_only, right_id).peak, [0.0; 2]);
+
+        right_mix.mute = false;
+        left_mix.solo = true;
+        engine.set_mix(mix(left_mix, right_mix));
+        let silent = Controls {
+            master_mute: true,
+            ..controls
+        };
+        engine.render(&mut stereo, 2, silent, Instant::now());
+        let master_muted = engine.render(&mut stereo, 2, silent, Instant::now());
+        assert_eq!(master_muted.peak, [0.0; 2]);
+        assert!(reading(master_muted, left_id).peak[0] > 0.001);
+        assert!(reading(master_muted, right_id).peak[1] > 0.001);
+
+        let panned_master = Controls {
+            master_pan: -1.0,
+            ..controls
+        };
+        engine.render(&mut stereo, 2, panned_master, Instant::now());
+        let narrowed = engine.render(&mut stereo, 2, panned_master, Instant::now());
+        assert_eq!(narrowed.peak[1], 0.0);
+        assert!(narrowed.peak[0] > 0.001);
+        assert!(reading(narrowed, right_id).peak[1] > 0.001);
+    }
+
+    #[test]
+    fn master_reports_real_sum_clipping_and_bounded_pcm() {
+        use soundedithor_instruments::SynthParam;
+        use soundedithor_sequencer::{
+            Arrangement, ClipSource, Instrument, PianoPattern, SUPPORTED_TRACKS, SongPattern,
+            TICKS_PER_BAR,
+        };
+
+        let mut arrangement = Arrangement::default();
+        let source = ClipSource::Piano(PatternId(1));
+        for _ in 0..SUPPORTED_TRACKS {
+            let track = arrangement
+                .add_track(Instrument::Synth(SynthKind::Astra), String::new(), 0)
+                .unwrap();
+            arrangement.insert(track, source, 0, TICKS_PER_BAR).unwrap();
+        }
+        let mut phrase = PianoPattern::default();
+        phrase.insert(60, 0, PPQ, 127).unwrap();
+        let mut patch = SynthPatch::default();
+        patch.set(SynthParam::Gain, 100.0);
+        patch.set(SynthParam::Attack, 2.0);
+        let score = SongPlayback::compile(&arrangement, |_, _| {
+            Some(SongPattern::Piano(Box::new(
+                phrase.compile(SynthKind::Astra, patch),
+            )))
+        });
+        let mut engine = Engine::new(8_000);
+        engine.set_song(Arc::new(score));
+        engine.command(Transport::Playing);
+        let mut stereo = [0.0_f32; 2048];
+        let snapshot = engine.render(
+            &mut stereo,
+            2,
+            Controls {
+                mode: PlaybackMode::Song,
+                gain: MAX_FADER_GAIN,
+                ..Default::default()
+            },
+            Instant::now(),
+        );
+        assert!(snapshot.clipping);
+        assert!(snapshot.peak.iter().any(|peak| *peak > 1.0));
+        assert!(
+            snapshot
+                .track_meters
+                .iter()
+                .flatten()
+                .all(|track| !track.meter.clipping)
+        );
+        assert!(
+            stereo
+                .iter()
+                .all(|sample| sample.is_finite() && sample.abs() <= 1.0)
+        );
+        assert!(stereo.iter().any(|sample| sample.abs() == 1.0));
+    }
 
     #[test]
     fn song_plays_only_arranged_clips_with_sample_timing_and_stops_at_the_end() {

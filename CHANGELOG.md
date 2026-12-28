@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 09
+
+- Mixer de pistas y master con faders en dB, paneo, mute, solo de pista y medidores estéreo de pico, RMS y clipping.
+- Ajustes de mezcla por ID de pista con transiciones suaves durante la reproducción.
+- Panel inferior de mezcla con master fijo y acceso desde la barra de vista.
+
 ### Batch 08
 
 - Pistas de batería y sintetizador con clips editables, snap, zoom, desplazamiento y regiones de loop.

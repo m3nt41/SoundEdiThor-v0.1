@@ -141,8 +141,30 @@ pub struct DockRect {
 }
 
 impl WorkspaceRects {
-    pub fn fit(bounds: Rect, layout: &LayoutPreferences) -> Self {
+    pub fn fit(bounds: Rect, layout: &LayoutPreferences, full_width_lower: bool) -> Self {
         let mut arrangement = bounds;
+        let mut editor = layout.editor_visible.then(|| {
+            let reserved = ARRANGEMENT_MIN.min(bounds.height() * 0.5);
+            let max = (bounds.height() - reserved - theme::GAP).clamp(0.0, EDITOR_MAX);
+            let min = EDITOR_MIN.min(max);
+            let extent = layout.editor_height.clamp(min, max);
+            let body = Rect::from_min_max(pos2(bounds.min.x, bounds.max.y - extent), bounds.max);
+            let divider = Rect::from_min_max(
+                pos2(bounds.min.x, body.min.y - theme::GAP),
+                pos2(bounds.max.x, body.min.y),
+            );
+            DockRect {
+                body,
+                divider,
+                extent,
+                min,
+                max,
+                axis_sign: -1.0,
+            }
+        });
+        if full_width_lower && let Some(lower) = editor {
+            arrangement.max.y = lower.divider.top();
+        }
         let side_count = u8::from(layout.browser_visible) + u8::from(layout.inspector_visible);
         // Reserve the central work area before allocating equal caps for the side docks.
         let side_budget = bounds.width() - CENTER_MIN.min(bounds.width() * 0.5);
@@ -188,29 +210,13 @@ impl WorkspaceRects {
             !layout.swap_sides,
         );
 
-        let editor = layout.editor_visible.then(|| {
-            let reserved = ARRANGEMENT_MIN.min(bounds.height() * 0.5);
-            let max = (bounds.height() - reserved - theme::GAP).clamp(0.0, EDITOR_MAX);
-            let min = EDITOR_MIN.min(max);
-            let extent = layout.editor_height.clamp(min, max);
-            let body = Rect::from_min_max(
-                pos2(arrangement.min.x, bounds.max.y - extent),
-                arrangement.max,
-            );
-            arrangement.max.y = body.min.y - theme::GAP;
-            let divider = Rect::from_min_max(
-                pos2(body.min.x, arrangement.max.y),
-                pos2(body.max.x, body.min.y),
-            );
-            DockRect {
-                body,
-                divider,
-                extent,
-                min,
-                max,
-                axis_sign: -1.0,
-            }
-        });
+        if !full_width_lower && let Some(lower) = &mut editor {
+            lower.body.min.x = arrangement.left();
+            lower.body.max.x = arrangement.right();
+            lower.divider.min.x = arrangement.left();
+            lower.divider.max.x = arrangement.right();
+            arrangement.max.y = lower.divider.top();
+        }
         Self {
             browser,
             inspector,
@@ -298,7 +304,7 @@ mod tests {
             vec2(490.0, 220.0),
         ] {
             let bounds = Rect::from_min_size(pos2(0.0, 0.0), size);
-            let rects = WorkspaceRects::fit(bounds, &preferences);
+            let rects = WorkspaceRects::fit(bounds, &preferences, false);
             let browser = rects.browser.unwrap();
             let inspector = rects.inspector.unwrap();
             let editor = rects.editor.unwrap();
@@ -315,6 +321,7 @@ mod tests {
         let rects = WorkspaceRects::fit(
             Rect::from_min_size(pos2(0.0, 0.0), vec2(1366.0, 704.0)),
             &preferences,
+            false,
         );
         assert!(rects.browser.is_none());
         assert!(rects.editor.is_none());

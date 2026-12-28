@@ -79,6 +79,14 @@ La UI prepara `SongPlayback` con las pistas en orden y una copia compilada de ca
 
 Las pistas de Song reutilizan los relojes de pasos y notas sobre posiciones locales a cada clip. Su avance, el cursor, el metrónomo y las regiones usan el mismo reloj por muestras del transporte. El motor prepara voces independientes para hasta 16 pistas y mezcla las salidas con la previsualización en el maestro. Pattern conserva los relojes del secuenciador y el piano roll de los patrones activos.
 
+## Mixer
+
+Cada pista conserva sus ajustes de ganancia, balance estéreo, mute y solo por `TrackId`. La UI publica esos valores en copias acotadas por una cola propia. Los movimientos de fader y los cambios de paneo, mute o solo ajustan rampas cortas en los canales activos y mantienen las voces y el reloj de los clips. Cambiar el orden visual de las pistas tampoco reemplaza la partitura.
+
+El callback mide el pico y RMS estéreo de cada pista después de su fader, paneo y mute, antes de sumar al maestro. Mide el maestro después de sus controles y antes de acotar la señal al formato PCM. Los indicadores de clipping corresponden a muestras que alcanzan 0 dBFS. La telemetría incluye el ID de la pista y el hilo de la UI reúne los picos e indicadores de los bloques intermedios.
+
+Las voces de Song pasan por sus canales. El modo Pattern, la previsualización y el metrónomo pasan por el maestro. Añadir efectos a la ruta de cada canal corresponde al Batch 10.
+
 ## Grafo musical previsto
 
 La UI edita un modelo de proyecto y envía cambios al motor mediante colas SPSC acotadas. La preparación de grafos, buffers de delay y representaciones de secuencias ocurre fuera del callback. Para cambiar el grafo, el callback recibe una instancia preparada en un límite de bloque y devuelve la anterior para su liberación fuera del hilo de audio. La capacidad de la cola de devolución se reserva antes de publicar cada recambio. El productor gestiona la saturación de colas y conserva una ruta para cancelar voces activas.

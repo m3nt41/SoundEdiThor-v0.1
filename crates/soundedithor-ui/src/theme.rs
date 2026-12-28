@@ -24,6 +24,10 @@ pub const TRACK_COLORS: [Color32; 5] = [
     Color32::from_rgb(0x68, 0x77, 0x82),
 ];
 
+pub fn track_color(index: usize) -> Color32 {
+    TRACK_COLORS.get(index).copied().unwrap_or(ACCENT)
+}
+
 pub const TIGHT: f32 = 4.0;
 pub const GAP: f32 = 8.0;
 pub const PAD: f32 = 12.0;

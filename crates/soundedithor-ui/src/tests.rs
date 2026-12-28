@@ -39,6 +39,8 @@ fn workspace() -> Workspace {
         drums: drums::DrumPanel::default(),
         sequencer: sequencer::SequencerPanel::default(),
         arrangement: arrangement::ArrangementPanel::default(),
+        mixer: mixer::MixerPanel::default(),
+        lower_panel: LowerPanel::Editor,
         editor_tab: EditorTab::Sequencer,
         show_pads: false,
         instrument: None,
@@ -72,6 +74,26 @@ fn choosing_sounds_keeps_the_active_editor_and_opening_a_clip_changes_it() {
     );
     assert_eq!(workspace.editor_tab, EditorTab::PianoRoll);
     assert_eq!(workspace.piano.instrument(), SynthKind::Astra);
+}
+
+#[test]
+fn mixer_shortcut_preserves_the_editor_tab_and_leaves_the_arrangement_visible() {
+    let ctx = Context::default();
+    let mut workspace = workspace();
+    workspace.set_editor(EditorTab::PianoRoll);
+    frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
+    key(&ctx, &mut workspace, Key::Num4, Modifiers::CTRL);
+    assert!(workspace.mixer_shown());
+    assert!(!workspace.dock_shown(Dock::Editor));
+    let bounds = Rect::from_min_size(pos2(0.0, 0.0), vec2(840.0, 560.0));
+    let rects = WorkspaceRects::fit(bounds, &workspace.layout, true);
+    let mixer = rects.editor.unwrap();
+    assert_eq!(mixer.body.x_range(), bounds.x_range());
+    assert_eq!(rects.browser.unwrap().body.bottom(), mixer.divider.top());
+    assert_eq!(rects.arrangement.bottom(), mixer.divider.top());
+    key(&ctx, &mut workspace, Key::Num2, Modifiers::CTRL);
+    assert!(workspace.dock_shown(Dock::Editor));
+    assert_eq!(workspace.editor_tab, EditorTab::PianoRoll);
 }
 
 #[test]

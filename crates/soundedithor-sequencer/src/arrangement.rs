@@ -5,6 +5,8 @@ use crate::{PPQ, PatternId, PatternPlayback, PianoPlayback};
 pub const SUPPORTED_TRACKS: usize = 16;
 pub const TICKS_PER_BAR: u32 = 4 * PPQ;
 pub const MAX_TIMELINE_TICKS: u32 = 256 * TICKS_PER_BAR;
+pub const MIN_FADER_DB: f32 = -60.0;
+pub const MAX_FADER_DB: f32 = 6.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TrackId(pub u64);
@@ -70,12 +72,37 @@ impl Clip {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MixSettings {
+    pub gain_db: f32,
+    pub pan: f32,
+    pub mute: bool,
+    pub solo: bool,
+}
+
+impl MixSettings {
+    pub fn bounded(mut self) -> Self {
+        self.gain_db = if self.gain_db.is_finite() {
+            self.gain_db.clamp(MIN_FADER_DB, MAX_FADER_DB)
+        } else {
+            MIN_FADER_DB
+        };
+        self.pan = if self.pan.is_finite() {
+            self.pan.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Track {
     pub id: TrackId,
     pub title: String,
     pub instrument: Instrument,
     pub color: usize,
+    pub mix: MixSettings,
     clips: Vec<Clip>,
 }
 
@@ -85,7 +112,7 @@ impl Track {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Arrangement {
     tracks: Vec<Track>,
     next_track: u64,
@@ -94,6 +121,17 @@ pub struct Arrangement {
 }
 
 impl Arrangement {
+    /// Layout and mixer edits do not change the compiled score.
+    pub fn same_score(&self, other: &Self) -> bool {
+        self.region == other.region
+            && self.tracks.len() == other.tracks.len()
+            && self.tracks.iter().all(|track| {
+                other.track(track.id).is_some_and(|previous| {
+                    track.instrument == previous.instrument && track.clips == previous.clips
+                })
+            })
+    }
+
     pub fn tracks(&self) -> &[Track] {
         &self.tracks
     }
@@ -122,6 +160,7 @@ impl Arrangement {
             title,
             instrument,
             color,
+            mix: MixSettings::default(),
             clips: Vec::new(),
         });
         Some(id)
@@ -136,6 +175,12 @@ impl Arrangement {
     pub fn color(&mut self, id: TrackId, color: usize) {
         if let Some(track) = self.track_mut(id) {
             track.color = color;
+        }
+    }
+
+    pub fn set_mix(&mut self, id: TrackId, mix: MixSettings) {
+        if let Some(track) = self.track_mut(id) {
+            track.mix = mix.bounded();
         }
     }
 
@@ -315,9 +360,10 @@ impl SongPlayback {
     ) -> Self {
         let mut keys = Vec::new();
         let mut patterns = Vec::new();
-        let tracks = arrangement
-            .tracks
-            .iter()
+        let mut ordered_tracks: Vec<_> = arrangement.tracks.iter().collect();
+        ordered_tracks.sort_unstable_by_key(|track| track.id.0);
+        let tracks = ordered_tracks
+            .into_iter()
             .map(|track| {
                 let clips = track
                     .clips
@@ -443,4 +489,33 @@ mod tests {
         };
         assert_eq!(pad.kind, SynthKind::Graphite);
     }
+}
+#[test]
+fn track_mix_and_visual_order_are_independent_of_the_compiled_score() {
+    let mut song = Arrangement::default();
+    let first = song
+        .add_track(Instrument::Drums, "Drums".into(), 0)
+        .unwrap();
+    let second = song
+        .add_track(Instrument::Synth(SynthKind::Bass), "Bass".into(), 1)
+        .unwrap();
+    let before = song.clone();
+    song.move_track(second, -1);
+    song.rename(first, "Percussion".into());
+    song.color(first, 4);
+    song.set_mix(
+        second,
+        MixSettings {
+            gain_db: 42.0,
+            pan: -3.0,
+            solo: true,
+            mute: false,
+        },
+    );
+    assert!(song.same_score(&before));
+    assert_eq!(song.track(second).unwrap().mix.gain_db, MAX_FADER_DB);
+    assert_eq!(song.track(second).unwrap().mix.pan, -1.0);
+    let prepared = SongPlayback::compile(&song, |_, _| None);
+    assert_eq!(prepared.tracks[0].id, first);
+    assert_eq!(prepared.tracks[1].id, second);
 }

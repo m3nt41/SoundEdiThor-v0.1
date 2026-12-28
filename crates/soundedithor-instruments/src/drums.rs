@@ -67,6 +67,15 @@ impl DrumRack {
         self.active != 0
     }
 
+    pub fn clear(&mut self) {
+        self.voices = VoiceAllocator::default();
+        self.active = 0;
+        for slot in &mut self.slots {
+            slot.id = None;
+            slot.tail_level.reset(0.0);
+        }
+    }
+
     fn release(&mut self, hats_only: bool) {
         for slot in &mut self.slots {
             if let Some(id) = slot.id

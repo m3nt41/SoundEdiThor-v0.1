@@ -1,6 +1,7 @@
 mod arrangement;
 mod drums;
 mod layout;
+mod mixer;
 mod piano;
 mod presets;
 mod sequencer;
@@ -15,7 +16,7 @@ use eframe::egui::{
 };
 use layout::{Dock, LayoutPreferences, SCALES, WorkspaceRects};
 use soundedithor_instruments::{PresetValue, SynthKind};
-use soundedithor_sequencer::{ClipSource, Instrument};
+use soundedithor_sequencer::{ClipSource, Instrument, MixSettings};
 use widgets::{PanelIcon, panel};
 
 pub use text::PRODUCT;
@@ -37,11 +38,18 @@ const PANELS: [(Dock, &str, Key, &str); 3] = [
 ];
 const FOCUS_EDITOR: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::CTRL.plus(Modifiers::SHIFT), Key::E);
+const TOGGLE_MIXER: KeyboardShortcut = KeyboardShortcut::new(Modifiers::CTRL, Key::Num4);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum EditorTab {
     Sequencer,
     PianoRoll,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LowerPanel {
+    Editor,
+    Mixer,
 }
 
 pub struct Workspace {
@@ -51,6 +59,8 @@ pub struct Workspace {
     drums: drums::DrumPanel,
     sequencer: sequencer::SequencerPanel,
     arrangement: arrangement::ArrangementPanel,
+    mixer: mixer::MixerPanel,
+    lower_panel: LowerPanel,
     editor_tab: EditorTab,
     show_pads: bool,
     instrument: Option<SynthKind>,
@@ -74,6 +84,8 @@ impl Workspace {
             drums: drums::DrumPanel::default(),
             sequencer: sequencer::SequencerPanel::default(),
             arrangement: arrangement::ArrangementPanel::default(),
+            mixer: mixer::MixerPanel::default(),
+            lower_panel: LowerPanel::Editor,
             editor_tab: EditorTab::Sequencer,
             show_pads: false,
             instrument: None,
@@ -88,13 +100,41 @@ impl Workspace {
         ui.input_mut(|input| {
             for (dock, _, key, _) in PANELS {
                 if input.consume_shortcut(&KeyboardShortcut::new(Modifiers::CTRL, key)) {
-                    self.layout.toggle(dock);
+                    self.toggle_dock(dock);
                 }
+            }
+            if input.consume_shortcut(&TOGGLE_MIXER) {
+                self.toggle_lower(LowerPanel::Mixer);
             }
             if input.consume_shortcut(&FOCUS_EDITOR) {
                 self.layout.focus_editor();
             }
         });
+    }
+
+    fn toggle_dock(&mut self, dock: Dock) {
+        if dock == Dock::Editor {
+            self.toggle_lower(LowerPanel::Editor);
+        } else {
+            self.layout.toggle(dock);
+        }
+    }
+
+    fn toggle_lower(&mut self, panel: LowerPanel) {
+        if self.lower_panel == panel {
+            self.layout.toggle(Dock::Editor);
+        } else {
+            self.lower_panel = panel;
+            self.layout.editor_visible = true;
+        }
+    }
+
+    fn dock_shown(&self, dock: Dock) -> bool {
+        self.layout.shows(dock) && (dock != Dock::Editor || self.lower_panel == LowerPanel::Editor)
+    }
+
+    fn mixer_shown(&self) -> bool {
+        self.layout.editor_visible && self.lower_panel == LowerPanel::Mixer
     }
 
     fn toolbar(&mut self, ui: &mut Ui, rect: Rect) {
@@ -115,13 +155,20 @@ impl Workspace {
         controls.menu_button(text::VIEW, |ui| self.view_menu(ui, compact));
         if !compact {
             controls.separator();
+            if controls
+                .add(Button::selectable(self.mixer_shown(), text::MIXER))
+                .on_hover_text(text::MIXER_SHORTCUT)
+                .clicked()
+            {
+                self.toggle_lower(LowerPanel::Mixer);
+            }
             for (dock, label, _, shortcut) in PANELS.into_iter().rev() {
                 if controls
-                    .add(Button::new(label).selected(self.layout.shows(dock)))
+                    .add(Button::new(label).selected(self.dock_shown(dock)))
                     .on_hover_text(shortcut)
                     .clicked()
                 {
-                    self.layout.toggle(dock);
+                    self.toggle_dock(dock);
                 }
             }
         }
@@ -131,17 +178,29 @@ impl Workspace {
         if compact {
             for (dock, label, _, shortcut) in PANELS {
                 if ui
-                    .add(Button::selectable(self.layout.shows(dock), label).shortcut_text(shortcut))
+                    .add(Button::selectable(self.dock_shown(dock), label).shortcut_text(shortcut))
                     .clicked()
                 {
-                    self.layout.toggle(dock);
+                    self.toggle_dock(dock);
                     ui.close();
                 }
+            }
+            if ui
+                .add(
+                    Button::selectable(self.mixer_shown(), text::MIXER)
+                        .shortcut_text(text::MIXER_SHORTCUT),
+                )
+                .clicked()
+            {
+                self.toggle_lower(LowerPanel::Mixer);
+                ui.close();
             }
             ui.separator();
         }
         let focus_label = if self.layout.editor_focused {
             text::RESTORE_LAYOUT
+        } else if self.mixer_shown() {
+            text::EXPAND_MIXER
         } else {
             text::EXPAND_EDITOR
         };
@@ -353,6 +412,7 @@ impl Workspace {
             _ => return,
         }
         self.layout.editor_visible = true;
+        self.lower_panel = LowerPanel::Editor;
     }
 
     fn synth_presets(&mut self, ui: &mut Ui, kind: SynthKind) {
@@ -368,11 +428,11 @@ impl Workspace {
     fn docks(&mut self, ui: &mut Ui, bounds: Rect) {
         if self.layout.editor_focused {
             self.arrangement.cancel_drag();
-            self.editor(ui, bounds);
+            self.lower(ui, bounds);
             return;
         }
 
-        let rects = WorkspaceRects::fit(bounds, &self.layout);
+        let rects = WorkspaceRects::fit(bounds, &self.layout, self.mixer_shown());
         if let Some(browser) = rects.browser {
             let body = panel(
                 ui,
@@ -391,34 +451,38 @@ impl Workspace {
                     .max_rect(body.shrink(theme::PAD)),
             );
             library.set_clip_rect(library.clip_rect().intersect(body));
-            let drum_entry = library
-                .add(
-                    Button::new(text::KINETIK_DRUMS)
-                        .selected(self.instrument.is_none())
-                        .wrap()
-                        .min_size(vec2(library.available_width(), 28.0)),
-                )
-                .on_hover_text(text::SELECT_DRUMS);
-            if drum_entry.clicked() {
-                if drum_entry.interact_pointer_pos().is_some() {
-                    drum_entry.surrender_focus();
-                }
-                self.select_sound(None);
-            }
-            for kind in SynthKind::ALL {
-                let synth_entry = library.add(
-                    Button::new(kind.name())
-                        .selected(self.instrument == Some(kind))
-                        .wrap()
-                        .min_size(vec2(library.available_width(), 28.0)),
-                );
-                if synth_entry.clicked() {
-                    if synth_entry.interact_pointer_pos().is_some() {
-                        synth_entry.surrender_focus();
+            egui::ScrollArea::vertical()
+                .id_salt("browser-instruments")
+                .show(&mut library, |library| {
+                    let drum_entry = library
+                        .add(
+                            Button::new(text::KINETIK_DRUMS)
+                                .selected(self.instrument.is_none())
+                                .wrap()
+                                .min_size(vec2(library.available_width(), 28.0)),
+                        )
+                        .on_hover_text(text::SELECT_DRUMS);
+                    if drum_entry.clicked() {
+                        if drum_entry.interact_pointer_pos().is_some() {
+                            drum_entry.surrender_focus();
+                        }
+                        self.select_sound(None);
                     }
-                    self.select_sound(Some(kind));
-                }
-            }
+                    for kind in SynthKind::ALL {
+                        let synth_entry = library.add(
+                            Button::new(kind.name())
+                                .selected(self.instrument == Some(kind))
+                                .wrap()
+                                .min_size(vec2(library.available_width(), 28.0)),
+                        );
+                        if synth_entry.clicked() {
+                            if synth_entry.interact_pointer_pos().is_some() {
+                                synth_entry.surrender_focus();
+                            }
+                            self.select_sound(Some(kind));
+                        }
+                    }
+                });
             widgets::divider(
                 ui,
                 browser,
@@ -491,14 +555,61 @@ impl Workspace {
             None => {}
         }
         if let Some(editor) = rects.editor {
-            self.editor(ui, editor.body);
+            self.lower(ui, editor.body);
             widgets::divider(
                 ui,
                 editor,
-                text::RESIZE_EDITOR,
+                if self.mixer_shown() {
+                    text::RESIZE_MIXER
+                } else {
+                    text::RESIZE_EDITOR
+                },
                 true,
                 &mut self.layout.editor_height,
             );
+        }
+    }
+
+    fn lower(&mut self, ui: &mut Ui, rect: Rect) {
+        if !self.mixer_shown() {
+            self.editor(ui, rect);
+            return;
+        }
+        let body = panel(ui, rect, text::MIXER, PanelIcon::Mixer, true, |ui| {
+            let label = if self.layout.editor_focused {
+                text::RESTORE_LAYOUT
+            } else {
+                text::EXPAND_MIXER
+            };
+            if ui
+                .button(label)
+                .on_hover_text(text::EXPAND_SHORTCUT)
+                .clicked()
+            {
+                self.layout.focus_editor();
+                ui.ctx().request_repaint();
+            }
+        });
+        let snapshot = self
+            .transport
+            .as_ref()
+            .map_or_else(Default::default, transport::TransportPanel::snapshot);
+        let original = self
+            .transport
+            .as_ref()
+            .map_or_else(MixSettings::default, transport::TransportPanel::master_mix);
+        let mut master = original;
+        let mut mixer = drums::panel_content(ui, body, "mixer-content");
+        self.mixer.show(
+            &mut mixer,
+            &mut self.arrangement.model,
+            snapshot,
+            &mut master,
+        );
+        if master != original
+            && let Some(transport) = &mut self.transport
+        {
+            transport.set_master_mix(master);
         }
     }
 
@@ -515,6 +626,7 @@ impl Workspace {
             let mut row = toolbar.translate(vec2(0.0, theme::BAR_HEIGHT));
             row.max.y = row.top() + theme::TRANSPORT_HEIGHT;
             let kit = self.drums.kit();
+            let mix = mixer::track_mix(&self.arrangement.model);
             let song = self.arrangement.playback(
                 self.sequencer.patterns(),
                 &self.piano,
@@ -527,12 +639,14 @@ impl Workspace {
                 self.sequencer.playback(kit),
                 self.piano.playback(&self.synth),
                 song,
+                mix,
             );
             content_top = row.bottom();
         }
         bounds.min.y = content_top + theme::GAP;
         self.docks(ui, bounds);
-        let piano_active = self.layout.editor_visible && self.editor_tab == EditorTab::PianoRoll;
+        let editor_visible = self.dock_shown(Dock::Editor);
+        let piano_active = editor_visible && self.editor_tab == EditorTab::PianoRoll;
         if !piano_active || !self.show_piano {
             self.piano.cancel_drag();
         }
@@ -540,7 +654,7 @@ impl Workspace {
         self.synth.select(piano_instrument, self.transport.as_mut());
         if let Some(kind) = piano_instrument {
             self.synth.input(ui, kind, self.transport.as_mut());
-        } else if self.layout.editor_visible {
+        } else if editor_visible {
             self.drums.keyboard(ui, self.transport.as_mut());
         }
         if ui.ctx().zoom_factor() != self.layout.zoom_factor() {

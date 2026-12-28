@@ -1,10 +1,13 @@
 use std::sync::Arc;
 
+use soundedithor_dsp::seconds_to_frames;
 use soundedithor_instruments::{DrumRack, SynthEvent, SynthRack};
 use soundedithor_sequencer::{
-    LoopRegion, NoteGate, PPQ, PianoClock, PianoPlayback, SUPPORTED_TRACKS, SongPattern,
-    SongPlayback, SongTrack, StepClock,
+    LoopRegion, MixSettings, NoteGate, PPQ, PianoClock, PianoPlayback, SUPPORTED_TRACKS,
+    SongPattern, SongPlayback, SongTrack, StepClock, TrackId,
 };
+
+use crate::mix::{MeterAccumulator, StereoGain, TrackMeter, TrackMeters, TrackMixes, fader_gain};
 
 pub(super) fn native_ticks(tick: u32, beat: u64) -> u64 {
     (u64::from(tick) * beat).div_ceil(u64::from(PPQ))
@@ -36,6 +39,8 @@ pub(super) struct SongEngine {
     song: Option<Arc<SongPlayback>>,
     voices: Box<[TrackVoices]>,
     audible: usize,
+    mix: TrackMixes,
+    ramp_frames: u32,
 }
 
 impl SongEngine {
@@ -47,12 +52,71 @@ impl SongEngine {
             song: None,
             voices,
             audible: 0,
+            mix: [None; SUPPORTED_TRACKS],
+            ramp_frames: seconds_to_frames(0.008, rate).max(1),
         }
     }
 
     pub fn replace(&mut self, song: Arc<SongPlayback>) -> Option<Arc<SongPlayback>> {
         self.reset();
-        self.song.replace(song)
+        for (index, rack) in self.voices.iter_mut().enumerate() {
+            let id = song.tracks.get(index).map(|track| track.id);
+            if rack.id != id {
+                rack.id = id;
+                rack.drums.clear();
+                rack.synth.clear();
+                self.audible &= !(1 << index);
+            }
+        }
+        let retired = self.song.replace(song);
+        self.retarget_mix();
+        retired
+    }
+
+    pub fn set_mix(&mut self, mix: TrackMixes) {
+        self.mix = mix;
+        self.retarget_mix();
+    }
+
+    fn retarget_mix(&mut self) {
+        let resolved: [MixSettings; SUPPORTED_TRACKS] = std::array::from_fn(|index| {
+            self.voices[index]
+                .id
+                .and_then(|id| self.mix.iter().flatten().find(|channel| channel.id == id))
+                .map_or_else(MixSettings::default, |channel| channel.settings.bounded())
+        });
+        let has_solo = resolved
+            .iter()
+            .any(|settings| settings.solo && !settings.mute);
+        for (rack, settings) in self.voices.iter_mut().zip(resolved) {
+            let gain = if settings.mute || (has_solo && !settings.solo) {
+                0.0
+            } else {
+                fader_gain(settings.gain_db)
+            };
+            let frames = if rack.is_active() {
+                self.ramp_frames
+            } else {
+                0
+            };
+            rack.gain.set(gain, settings.pan, frames);
+        }
+    }
+
+    pub fn begin_meter_block(&mut self) {
+        for rack in &mut self.voices {
+            rack.meter = MeterAccumulator::default();
+        }
+    }
+
+    pub fn meters(&self, frames: usize) -> TrackMeters {
+        std::array::from_fn(|index| {
+            let rack = &self.voices[index];
+            rack.id.map(|id| TrackMeter {
+                id,
+                meter: rack.meter.read(frames),
+            })
+        })
     }
 
     pub fn region(&self) -> LoopRegion {
@@ -100,11 +164,16 @@ impl SongEngine {
             let rack = &mut self.voices[index];
             let drums = rack.drums.tick();
             let synth = rack.synth.tick();
-            for channel in 0..2 {
-                stereo[channel] += drums[channel] + synth[channel];
+            let mixed = rack
+                .gain
+                .process([drums[0] + synth[0], drums[1] + synth[1]]);
+            rack.meter.observe(mixed);
+            for (sum, sample) in stereo.iter_mut().zip(mixed) {
+                *sum += sample;
             }
             if !rack.is_active() {
                 self.audible &= !(1 << index);
+                rack.gain.settle();
             }
         }
         stereo
@@ -112,6 +181,9 @@ impl SongEngine {
 }
 
 struct TrackVoices {
+    id: Option<TrackId>,
+    gain: StereoGain,
+    meter: MeterAccumulator,
     drums: DrumRack,
     synth: SynthRack,
     steps: StepClock,
@@ -124,6 +196,9 @@ struct TrackVoices {
 impl TrackVoices {
     fn new(rate: u32) -> Self {
         Self {
+            id: None,
+            gain: StereoGain::new(1.0),
+            meter: MeterAccumulator::default(),
             drums: DrumRack::new(rate),
             synth: SynthRack::new(rate),
             steps: StepClock::default(),

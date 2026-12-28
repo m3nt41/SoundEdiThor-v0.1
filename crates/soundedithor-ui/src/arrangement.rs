@@ -77,7 +77,7 @@ impl ArrangementPanel {
         patches: [SynthPatch; SynthKind::ALL.len()],
     ) -> &Arc<SongPlayback> {
         let same = self.cache.as_ref().is_some_and(|old| {
-            old.model == self.model
+            old.model.same_score(&self.model)
                 && old.drums == drums
                 && old.kit == kit
                 && old.patches == patches
@@ -714,7 +714,7 @@ impl ArrangementPanel {
             headers.painter().rect_filled(
                 Rect::from_min_size(rect.min, vec2(3.0, ROW)),
                 0,
-                track_color(track.color),
+                theme::track_color(track.color),
             );
             if button.clicked() {
                 if button.interact_pointer_pos().is_some() {
@@ -739,7 +739,7 @@ fn paint_clip(
     selected: bool,
 ) {
     let paint = painter.with_clip_rect(rect);
-    let color = track_color(color);
+    let color = theme::track_color(color);
     paint.rect_filled(
         rect,
         theme::CORNER,
@@ -871,13 +871,6 @@ fn default_color(instrument: Instrument) -> usize {
         Instrument::Synth(SynthKind::Graphite) => 2,
         Instrument::Synth(SynthKind::Astra) => 3,
     }
-}
-
-fn track_color(index: usize) -> egui::Color32 {
-    theme::TRACK_COLORS
-        .get(index)
-        .copied()
-        .unwrap_or(theme::ACCENT)
 }
 
 #[cfg(test)]

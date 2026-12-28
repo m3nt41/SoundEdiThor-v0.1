@@ -56,6 +56,14 @@ El selector **Melody** permite crear y elegir patrones de hasta 256 notas durant
 
 El arreglo se conserva durante la sesión. Esta versión admite 16 pistas activas y clips de patrones de batería y notas. El guardado de proyectos y la grabación desde el teclado están previstos en los batches 11 y 12.
 
+## Mezclar pistas
+
+1. Coloca clips en dos pistas y elige **Song**. Abre **Mixer** en la barra superior o con `Ctrl+4`. En una vista estrecha está en **View**. **Expand mixer** da más espacio a las tiras y **Editor** vuelve a la pestaña de edición anterior.
+2. Pulsa **Play**. Ajusta el fader de una pista en dB y mueve **Pan** a ambos extremos. Los dos medidores muestran el RMS con una barra y el pico con una marca. **Clip** se enciende si un lado llega a 0 dBFS. Usa **M** para silenciar una pista y **S** para escucharla en solo. Puedes activar solo en varias pistas. Una pista silenciada sigue en silencio aunque tenga solo.
+3. El **Master** queda a la derecha. Ajusta su fader, paneo o mute y comprueba que los medidores de pista sigan mostrando la señal que entra al maestro. El control superior **Master** comparte su ganancia y mute. En **Pattern**, la reproducción y la previsualización pasan directamente por el maestro.
+
+El mixer conserva los ajustes de cada pista durante la sesión. La cadena de efectos está prevista en el Batch 10.
+
 ## Reproducir el tono de prueba
 
 - Activa **Test tone** en **Audio** y pulsa **Play** o `Space` para escuchar el tono de diagnóstico de 220 Hz. Desactívalo para volver a escuchar el patrón. **Pause** conserva la posición y **Stop** regresa al primer compás. El medidor muestra el pico y RMS de la salida. El control **Master** ajusta el nivel.

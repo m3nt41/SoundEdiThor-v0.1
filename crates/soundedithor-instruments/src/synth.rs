@@ -186,6 +186,18 @@ impl SynthRack {
         self.active != 0
     }
 
+    pub fn clear(&mut self) {
+        self.voices = VoiceAllocator::default();
+        self.kind = None;
+        self.active = 0;
+        self.held_count = 0;
+        self.last_note = None;
+        for slot in &mut self.slots {
+            slot.id = None;
+            slot.fade.reset(0.0);
+        }
+    }
+
     pub fn tick(&mut self) -> [f32; 2] {
         let mut output = [0.0; 2];
         let mut active = self.active;

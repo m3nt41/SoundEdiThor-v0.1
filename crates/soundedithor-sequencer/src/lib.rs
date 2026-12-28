@@ -3,9 +3,9 @@ use soundedithor_instruments::{Drum, DrumHit, DrumParams};
 mod arrangement;
 mod piano;
 pub use arrangement::{
-    Arrangement, Clip, ClipId, ClipSource, Instrument, LoopRegion, MAX_TIMELINE_TICKS,
-    SUPPORTED_TRACKS, SongClip, SongPattern, SongPlayback, SongTrack, TICKS_PER_BAR, Track,
-    TrackId,
+    Arrangement, Clip, ClipId, ClipSource, Instrument, LoopRegion, MAX_FADER_DB,
+    MAX_TIMELINE_TICKS, MIN_FADER_DB, MixSettings, SUPPORTED_TRACKS, SongClip, SongPattern,
+    SongPlayback, SongTrack, TICKS_PER_BAR, Track, TrackId,
 };
 pub use piano::{
     MAX_NOTES, NoteGate, NoteId, PIANO_TICKS, PPQ, PianoClock, PianoNote, PianoPattern,

@@ -8,9 +8,12 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
 use soundedithor_instruments::{DrumHit, SynthEvent, SynthKind, SynthPatch};
-use soundedithor_sequencer::{PatternPlayback, PianoPlayback, SongPlayback};
+use soundedithor_sequencer::{PatternPlayback, PianoPlayback, SUPPORTED_TRACKS, SongPlayback};
 
-use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, PlaybackMode, Snapshot, Transport};
+use crate::{
+    engine::{Controls, Engine, MAX_BPM, MIN_BPM, PlaybackMode, Snapshot, Transport},
+    mix::{MAX_FADER_GAIN, TrackMixes, merge_track_peaks},
+};
 
 const COMMAND_CAPACITY: usize = 16;
 const SNAPSHOT_CAPACITY: usize = 32;
@@ -45,6 +48,7 @@ struct Session {
     scores: Producer<Option<PianoPlayback>>,
     songs: Producer<Arc<SongPlayback>>,
     retired_songs: Consumer<Arc<SongPlayback>>,
+    mixes: Producer<TrackMixes>,
     snapshots: Consumer<Snapshot>,
     info: OutputInfo,
     health: Arc<Health>,
@@ -70,6 +74,8 @@ struct SharedControls {
     looping: AtomicBool,
     metronome: AtomicBool,
     gain: AtomicU32,
+    master_pan: AtomicU32,
+    master_mute: AtomicBool,
 }
 
 impl SharedControls {
@@ -81,6 +87,8 @@ impl SharedControls {
             looping: AtomicBool::new(initial.looping),
             metronome: AtomicBool::new(initial.metronome),
             gain: AtomicU32::new(initial.gain.to_bits()),
+            master_pan: AtomicU32::new(initial.master_pan.to_bits()),
+            master_mute: AtomicBool::new(initial.master_mute),
         }
     }
 
@@ -95,6 +103,8 @@ impl SharedControls {
             looping: self.looping.load(Relaxed),
             metronome: self.metronome.load(Relaxed),
             gain: f32::from_bits(self.gain.load(Relaxed)),
+            master_pan: f32::from_bits(self.master_pan.load(Relaxed)),
+            master_mute: self.master_mute.load(Relaxed),
         }
     }
 }
@@ -111,6 +121,8 @@ pub struct AudioOutput {
     piano_dirty: bool,
     song: Option<Arc<SongPlayback>>,
     song_dirty: bool,
+    mix: TrackMixes,
+    mix_dirty: bool,
 }
 
 impl AudioOutput {
@@ -139,6 +151,8 @@ impl AudioOutput {
             piano_dirty: false,
             song: None,
             song_dirty: false,
+            mix: [None; SUPPORTED_TRACKS],
+            mix_dirty: false,
         }
     }
 
@@ -151,13 +165,16 @@ impl AudioOutput {
             self.pattern_dirty |= self.pattern.is_some();
             self.piano_dirty |= self.piano.is_some();
             self.song_dirty |= self.song.is_some();
+            self.mix_dirty |= self.mix.iter().any(Option::is_some);
         }
         self.flush_pattern();
         self.flush_piano();
         self.flush_song();
+        self.flush_mix();
         if let Connection::Ready(session) = &mut self.connection {
             let mut peak = [0.0_f32; 2];
             let mut clipping = false;
+            let mut track_peaks = [None; SUPPORTED_TRACKS];
             for _ in 0..SNAPSHOT_CAPACITY {
                 let Ok(mut snapshot) = session.snapshots.pop() else {
                     break;
@@ -168,6 +185,8 @@ impl AudioOutput {
                 clipping |= snapshot.clipping;
                 snapshot.peak = peak;
                 snapshot.clipping = clipping;
+                merge_track_peaks(&mut snapshot.track_meters, &track_peaks);
+                track_peaks = snapshot.track_meters;
                 self.snapshot = snapshot;
             }
         }
@@ -187,7 +206,7 @@ impl AudioOutput {
 
     pub fn transport(&mut self, state: Transport) -> bool {
         if state == Transport::Playing
-            && !(self.flush_pattern() & self.flush_piano() & self.flush_song())
+            && !(self.flush_pattern() & self.flush_piano() & self.flush_song() & self.flush_mix())
         {
             return false;
         }
@@ -224,6 +243,23 @@ impl AudioOutput {
             }
         }
         !self.song_dirty
+    }
+
+    pub fn set_mix(&mut self, mix: TrackMixes) {
+        if self.mix != mix {
+            self.mix = mix;
+            self.mix_dirty = true;
+        }
+        self.flush_mix();
+    }
+
+    fn flush_mix(&mut self) -> bool {
+        if self.mix_dirty
+            && let Connection::Ready(session) = &mut self.connection
+        {
+            self.mix_dirty = session.mixes.push(self.mix).is_err();
+        }
+        !self.mix_dirty
     }
 
     pub fn set_pattern(&mut self, pattern: Option<PatternPlayback>) {
@@ -297,11 +333,17 @@ impl AudioOutput {
         self.controls.looping.store(controls.looping, Relaxed);
         self.controls.metronome.store(controls.metronome, Relaxed);
         let gain = if controls.gain.is_finite() {
-            controls.gain.clamp(0.0, 1.0)
+            controls.gain.clamp(0.0, MAX_FADER_GAIN)
         } else {
             0.0
         };
         self.controls.gain.store(gain.to_bits(), Relaxed);
+        self.controls
+            .master_pan
+            .store(controls.master_pan.to_bits(), Relaxed);
+        self.controls
+            .master_mute
+            .store(controls.master_mute, Relaxed);
     }
 
     pub fn reconfigure(&mut self, settings: OutputSettings) -> bool {
@@ -470,6 +512,7 @@ fn build(
     let (scores, mut incoming_scores) = RingBuffer::new(PATTERN_CAPACITY);
     let (songs, mut incoming_songs) = RingBuffer::new(PATTERN_CAPACITY);
     let (mut retirement, retired_songs) = RingBuffer::new(PATTERN_CAPACITY);
+    let (mixes, mut incoming_mixes) = RingBuffer::new(PATTERN_CAPACITY);
     let (mut telemetry, snapshots) = RingBuffer::new(SNAPSHOT_CAPACITY);
     let health = Arc::new(Health::default());
     let callback_health = Arc::clone(&health);
@@ -541,6 +584,16 @@ fn build(
                     if let Some(piano) = latest_score {
                         engine.set_piano(piano);
                     }
+                    let mut latest_mix = None;
+                    for _ in 0..PATTERN_CAPACITY {
+                        let Ok(mix) = incoming_mixes.pop() else {
+                            break;
+                        };
+                        latest_mix = Some(mix);
+                    }
+                    if let Some(mix) = latest_mix {
+                        engine.set_mix(mix);
+                    }
                     let mut snapshot = engine.render(data, channels, controls, start);
                     snapshot.xruns = callback_health.xruns.load(Relaxed);
                     let _ = telemetry.push(snapshot);
@@ -590,6 +643,7 @@ fn build(
             scores,
             songs,
             retired_songs,
+            mixes,
             snapshots,
             info,
             health,
@@ -721,7 +775,8 @@ mod tests {
                 wait_for(&mut output, |output| output.snapshot().peak == [0.0; 2]);
             }
             use soundedithor_sequencer::{
-                Arrangement, ClipSource, Instrument, LoopRegion, PPQ, PianoPattern, SongPattern,
+                Arrangement, ClipSource, Instrument, LoopRegion, MixSettings, PPQ, PianoPattern,
+                SongPattern,
             };
             let kind = SynthKind::Astra;
             let PresetValue::Synth { mut patch, .. } = factory_presets(Some(kind))[0].value else {
@@ -769,12 +824,14 @@ mod tests {
                 })
             }));
             output.set_song(&song);
-            output.set_controls(Controls {
+            output.set_mix([None; SUPPORTED_TRACKS]);
+            let song_controls = Controls {
                 mode: PlaybackMode::Song,
                 looping: true,
                 gain: 0.08,
                 ..Default::default()
-            });
+            };
+            output.set_controls(song_controls);
             assert!(output.seek(PPQ));
             assert!(output.transport(Transport::Playing));
             wait_for(&mut output, |output| {
@@ -783,10 +840,55 @@ mod tests {
                     && snapshot.state == Transport::Playing
                     && snapshot.song_tick >= PPQ + PPQ / 4
                     && snapshot.peak[1] > 0.0001
+                    && snapshot
+                        .track_meters
+                        .iter()
+                        .flatten()
+                        .filter(|track| track.meter.peak.iter().any(|peak| *peak > 0.0001))
+                        .count()
+                        == 2
             });
             println!(
                 "Arrangement clip playback ({rate} Hz request): {:?}",
                 output.snapshot()
+            );
+            let mut mix = [None; SUPPORTED_TRACKS];
+            mix[0] = Some(crate::TrackMix {
+                id: synth_track,
+                settings: MixSettings {
+                    gain_db: -3.0,
+                    pan: 1.0,
+                    solo: true,
+                    mute: false,
+                },
+            });
+            output.set_mix(mix);
+            wait_for(&mut output, |output| {
+                let snapshot = output.snapshot();
+                snapshot.peak[0] == 0.0
+                    && snapshot.peak[1] > 0.0001
+                    && snapshot
+                        .track_meters
+                        .iter()
+                        .flatten()
+                        .any(|track| track.id == drum_track && track.meter.peak == [0.0; 2])
+            });
+            output.set_controls(Controls {
+                master_mute: true,
+                ..song_controls
+            });
+            wait_for(&mut output, |output| {
+                let snapshot = output.snapshot();
+                snapshot.peak == [0.0; 2]
+                    && snapshot
+                        .track_meters
+                        .iter()
+                        .flatten()
+                        .any(|track| track.id == synth_track && track.meter.peak[1] > 0.0001)
+            });
+            println!(
+                "Mixer solo, balance and master mute verified at {rate} Hz: {:?}",
+                output.snapshot().xruns
             );
             assert!(output.transport(Transport::Stopped));
             output.set_controls(Controls {

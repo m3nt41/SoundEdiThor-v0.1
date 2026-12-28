@@ -6,12 +6,15 @@ use eframe::egui::{
 };
 use soundedithor_audio::{
     AudioOutput, Controls, MAX_BPM, MIN_BPM, OutputSettings, OutputStatus, PlaybackMode, Snapshot,
-    Transport,
+    TrackMixes, Transport, fader_db, fader_gain,
 };
 use soundedithor_instruments::{DrumHit, SynthEvent, SynthKind, SynthPatch};
-use soundedithor_sequencer::{PatternPlayback, PianoPlayback, SongPlayback};
+use soundedithor_sequencer::{MixSettings, PatternPlayback, PianoPlayback, SongPlayback};
 
-use crate::{text, theme};
+use crate::{
+    mixer::{meter_fraction, meter_tooltip},
+    text, theme,
+};
 
 pub struct TransportPanel {
     output: AudioOutput,
@@ -57,6 +60,23 @@ impl TransportPanel {
         self.test_tone
     }
 
+    pub fn master_mix(&self) -> MixSettings {
+        MixSettings {
+            gain_db: fader_db(self.controls.gain),
+            pan: self.controls.master_pan,
+            mute: self.controls.master_mute,
+            solo: false,
+        }
+    }
+
+    pub fn set_master_mix(&mut self, mix: MixSettings) {
+        let mix = mix.bounded();
+        self.controls.gain = fader_gain(mix.gain_db);
+        self.controls.master_pan = mix.pan;
+        self.controls.master_mute = mix.mute;
+        self.publish_controls();
+    }
+
     pub fn seek_song(&mut self, tick: u32) {
         if !self.test_tone && self.controls.mode == PlaybackMode::Song {
             self.notice = (!self.output.seek(tick)).then_some(text::TRANSPORT_BUSY);
@@ -70,12 +90,14 @@ impl TransportPanel {
         pattern: PatternPlayback,
         piano: &PianoPlayback,
         song: &Arc<SongPlayback>,
+        mix: TrackMixes,
     ) {
         self.output.update();
         self.output
             .set_pattern((!self.test_tone).then_some(pattern));
         self.output.set_piano((!self.test_tone).then_some(piano));
         self.output.set_song(song);
+        self.output.set_mix(mix);
         let snapshot = self.output.snapshot();
         let ready = matches!(self.output.status(), OutputStatus::Ready(_));
         let playing = snapshot.state == Transport::Playing;
@@ -223,7 +245,7 @@ impl TransportPanel {
             audio_menu.response.on_hover_text(notice);
         }
         if !compact {
-            master_gain(&mut right, &mut self.controls.gain);
+            master_controls(&mut right, &mut self.controls);
         }
         meter(&mut right, snapshot, if compact { 35.0 } else { 68.0 });
         if details {
@@ -234,6 +256,10 @@ impl TransportPanel {
                 )
                 .on_hover_text(text::LOAD_HINT);
         }
+        self.publish_controls();
+    }
+
+    fn publish_controls(&self) {
         let controls = if self.test_tone {
             Controls {
                 mode: PlaybackMode::Pattern,
@@ -290,7 +316,7 @@ impl TransportPanel {
             ui.label(notice);
         }
         if compact {
-            ui.horizontal(|ui| master_gain(ui, &mut self.controls.gain));
+            ui.horizontal(|ui| master_controls(ui, &mut self.controls));
         }
         ui.checkbox(&mut self.test_tone, text::TEST_TONE);
         ui.separator();
@@ -367,20 +393,26 @@ fn output_choice(
         });
 }
 
-fn master_gain(ui: &mut Ui, gain: &mut f32) {
-    let mut percent = (*gain * 100.0).round() as u16;
+fn master_controls(ui: &mut Ui, controls: &mut Controls) {
+    let mut percent = (controls.gain * 100.0).round() as u16;
     if ui
         .add(
             egui::DragValue::new(&mut percent)
-                .range(0..=100)
+                .range(0..=200)
                 .suffix("%"),
         )
         .on_hover_text(text::MASTER)
         .changed()
     {
-        *gain = f32::from(percent) * 0.01;
+        controls.gain = f32::from(percent) * 0.01;
     }
-    ui.label(text::MASTER);
+    if ui
+        .add(Button::selectable(controls.master_mute, text::MASTER))
+        .on_hover_text(text::MASTER_MUTE)
+        .clicked()
+    {
+        controls.master_mute = !controls.master_mute;
+    }
 }
 
 fn clock(ui: &mut Ui, snapshot: Snapshot, compact: bool) {
@@ -422,23 +454,5 @@ fn meter(ui: &mut Ui, snapshot: Snapshot, width: f32) {
                 .vline(peak_x, lane.y_range(), Stroke::new(1.0, color));
         }
     }
-    let decibels = |value: f32| {
-        if value > 0.0 {
-            format!("{:.1}", 20.0 * value.log10())
-        } else {
-            "−∞".to_owned()
-        }
-    };
-    response.on_hover_text(format!(
-        "{} (dBFS)\nL  Peak {} · RMS {}\nR  Peak {} · RMS {}",
-        text::METER,
-        decibels(snapshot.peak[0]),
-        decibels(snapshot.rms[0]),
-        decibels(snapshot.peak[1]),
-        decibels(snapshot.rms[1])
-    ));
-}
-
-fn meter_fraction(amplitude: f32) -> f32 {
-    ((20.0 * amplitude.log10() + 60.0) / 60.0).clamp(0.0, 1.0)
+    response.on_hover_text(meter_tooltip(text::METER, snapshot.master_meter()));
 }

@@ -56,3 +56,9 @@ La revisión inicial del Batch 08 tomó del flujo de FL Studio la línea de tiem
 - El **Browser** permite elegir sonidos y el **Inspector** muestra los parámetros de la selección. Cambiar de sonido mantiene visible el editor activo.
 - El **Arrangement** mantiene los nombres de pista y la regla a la vista durante el desplazamiento. Cada clip lleva el nombre de su patrón y toma el color de la pista. Al abrir un clip, se selecciona su patrón en el editor correspondiente.
 - El modo **Pattern** permite trabajar con los patrones activos. El modo **Song** usa los clips de la línea de tiempo. El transporte muestra el modo elegido y el arreglo dibuja el cursor y la región de loop.
+
+## Mixer
+
+**Mixer** ocupa el panel inferior a todo lo ancho. El **Arrangement** queda a la vista y el **Master** se mantiene a la derecha mientras se recorren los canales horizontalmente. Al volver a **Editor**, se recupera la pestaña activa de edición.
+
+Cada tira usa el nombre y el color de la pista. El fader vertical asigna más recorrido a los niveles cercanos a 0 dB y el valor numérico permite ajustes finos. Los medidores muestran dos lados en dBFS. El relleno indica RMS, la línea marca el pico y **Clip** queda encendido brevemente al alcanzar escala completa. Los controles M y S mantienen el aspecto y las etiquetas del secuenciador.
