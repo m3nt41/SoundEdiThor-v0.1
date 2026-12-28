@@ -87,15 +87,16 @@ impl TransportPanel {
         &mut self,
         parent: &mut Ui,
         rect: Rect,
-        pattern: PatternPlayback,
-        piano: &PianoPlayback,
+        pattern: Option<PatternPlayback>,
+        piano: Option<&PianoPlayback>,
         song: &Arc<SongPlayback>,
         mix: TrackMixes,
     ) {
         self.output.update();
         self.output
-            .set_pattern((!self.test_tone).then_some(pattern));
-        self.output.set_piano((!self.test_tone).then_some(piano));
+            .set_pattern(if self.test_tone { None } else { pattern });
+        self.output
+            .set_piano(if self.test_tone { None } else { piano });
         self.output.set_song(song);
         self.output.set_mix(mix);
         let snapshot = self.output.snapshot();

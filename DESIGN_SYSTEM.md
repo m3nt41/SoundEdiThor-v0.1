@@ -52,10 +52,10 @@ El Piano Roll alinea el teclado vertical con las filas y mantiene la regla de co
 
 La revisión inicial del Batch 08 tomó del flujo de FL Studio la línea de tiempo como zona de composición y la apertura del editor desde un clip. SoundEdiThor conserva sus paneles y presenta una asignación de instrumento por pista. El tema, la tipografía y los componentes siguen su sistema visual. [Playlist en el manual de Image-Line](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm)
 
-- **Sequencer** y **Piano Roll** tienen pestañas fijas en el panel inferior. **Pads** y **Keys** son vistas del instrumento dentro de esas pestañas. En ventanas estrechas, **More** reúne los controles de la pestaña activa.
-- El **Browser** permite elegir sonidos y el **Inspector** muestra los parámetros de la selección. Cambiar de sonido mantiene visible el editor activo.
-- El **Arrangement** mantiene los nombres de pista y la regla a la vista durante el desplazamiento. Cada clip lleva el nombre de su patrón y toma el color de la pista. Al abrir un clip, se selecciona su patrón en el editor correspondiente.
-- El modo **Pattern** permite trabajar con los patrones activos. El modo **Song** usa los clips de la línea de tiempo. El transporte muestra el modo elegido y el arreglo dibuja el cursor y la región de loop.
+- **Sequencer** y **Piano Roll** tienen pestañas fijas en el panel inferior y recuerdan qué clip se abrió en cada una. **Pads** y **Keys** son vistas del instrumento dentro de esas pestañas. En ventanas estrechas, **More** reúne los controles de la pestaña activa.
+- El **Browser** permite explorar sonidos. Seleccionar una pista muestra su instrumento y sus parámetros en **Inspector**. El editor identifica la pista a la que pertenece el clip abierto.
+- El **Arrangement** mantiene los nombres de pista y la regla a la vista durante el desplazamiento. Cada clip lleva el nombre de su patrón y toma el color de la pista. **New clip** crea y abre un patrón vacío. **Place pattern** coloca copias vinculadas y **Make unique** desvincula un clip para editarlo por separado.
+- **Pattern** reproduce el patrón del editor activo. **Song** usa los clips de la línea de tiempo. El transporte muestra el modo elegido y el arreglo dibuja el cursor y la región de loop.
 
 ## Mixer
 

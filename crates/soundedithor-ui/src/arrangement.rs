@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use eframe::egui::{
@@ -7,12 +8,12 @@ use eframe::egui::{
 use soundedithor_audio::{PlaybackMode, Snapshot};
 use soundedithor_instruments::{Drum, DrumParams, SynthKind, SynthPatch};
 use soundedithor_sequencer::{
-    Arrangement, Clip, ClipId, ClipSource, Instrument, LoopRegion, MAX_TIMELINE_TICKS, PIANO_TICKS,
-    PPQ, Pattern, PatternId, PatternPlayback, PianoPattern, SUPPORTED_TRACKS, SongPattern,
-    SongPlayback, TICKS_PER_BAR, TrackId,
+    Arrangement, Clip, ClipId, ClipSource, Instrument, LoopRegion, MAX_TIMELINE_TICKS, PPQ,
+    Pattern, PatternId, PatternPlayback, PianoPattern, SUPPORTED_TRACKS, SongPattern, SongPlayback,
+    TICKS_PER_BAR, TrackId, TrackSound,
 };
 
-use crate::{piano, sequencer, text, theme};
+use crate::{piano, text, theme};
 
 const HEADER: f32 = 112.0;
 const RULER: f32 = 21.0;
@@ -27,14 +28,26 @@ const INSTRUMENTS: [Instrument; 4] = [
 ];
 
 pub enum Action {
-    Open(Instrument, ClipSource),
+    Open(ClipId),
+    Inspect(TrackId),
+    NewClip(TrackId, u32),
+    MakeUnique(ClipId),
+    RenamePattern(ClipSource, String),
+    SplitPads(ClipId),
     Seek(u32),
+}
+
+pub struct PatternChoice {
+    pub source: ClipSource,
+    pub name: String,
+    pub duration: u32,
 }
 
 pub struct ArrangementPanel {
     pub model: Arrangement,
     selected_track: Option<TrackId>,
     selected_clip: Option<ClipId>,
+    placement: BTreeMap<TrackId, ClipSource>,
     snap: usize,
     zoom: u32,
     cursor: u32,
@@ -58,6 +71,7 @@ impl Default for ArrangementPanel {
             model: Arrangement::default(),
             selected_track: None,
             selected_clip: None,
+            placement: BTreeMap::new(),
             snap: 0,
             zoom: 100,
             cursor: 0,
@@ -89,20 +103,26 @@ impl ArrangementPanel {
                 })
         });
         if !same {
-            let score = SongPlayback::compile(&self.model, |instrument, source| {
-                match (instrument, source) {
+            let score = SongPlayback::compile(&self.model, |track, source| {
+                match (track.instrument, source) {
                     (Instrument::Drums, ClipSource::Drums(id)) => {
                         let pattern = drums.iter().find(|pattern| pattern.id == id)?.clone();
+                        let kit = match &track.sound {
+                            Some(TrackSound::Kit(kit)) => **kit,
+                            _ => kit,
+                        };
                         Some(SongPattern::Drums(Box::new(PatternPlayback {
                             pattern,
                             kit,
                         })))
                     }
                     (Instrument::Synth(kind), ClipSource::Piano(id)) => {
-                        let (_, pattern) = piano.patterns().find(|(current, _)| *current == id)?;
-                        Some(SongPattern::Piano(Box::new(
-                            pattern.compile(kind, patches[kind as usize]),
-                        )))
+                        let pattern = piano.pattern(id)?;
+                        let patch = match track.sound {
+                            Some(TrackSound::Synth(patch)) => patch,
+                            _ => patches[kind as usize],
+                        };
+                        Some(SongPattern::Piano(Box::new(pattern.compile(kind, patch))))
                     }
                     _ => None,
                 }
@@ -131,20 +151,28 @@ impl ArrangementPanel {
         self.drag = None;
     }
 
+    pub fn select_clip(&mut self, id: ClipId) {
+        if let Some((track, clip)) = self.model.clip(id) {
+            self.selected_track = Some(track);
+            self.selected_clip = Some(id);
+            self.cursor = clip.start;
+            self.notice = None;
+        }
+    }
+
+    pub fn notice(&mut self, text: &'static str) {
+        self.notice = Some(text);
+    }
+
     pub fn show(
         &mut self,
         ui: &mut Ui,
         snapshot: Snapshot,
-        drum: &Pattern,
-        melody: PatternId,
+        catalog: &[PatternChoice],
     ) -> Option<Action> {
         let mut action = None;
         let clip = self.selected_clip.and_then(|id| self.model.clip(id));
-        let sources = Sources {
-            drums: ClipSource::Drums(drum.id),
-            length: drum.length.steps() as u32 * (PPQ / 4),
-            piano: ClipSource::Piano(melody),
-        };
+        let compact = ui.available_width() < 430.0;
         ui.horizontal_wrapped(|ui| {
             ui.add_enabled_ui(self.model.tracks().len() < SUPPORTED_TRACKS, |ui| {
                 ui.menu_button(text::ADD_TRACK, |ui| {
@@ -158,21 +186,23 @@ impl ArrangementPanel {
                             );
                             self.selected_clip = None;
                             self.notice = None;
+                            action = self.selected_track.map(Action::Inspect);
                             ui.close();
                         }
                     }
                 });
             });
-            if let Some(track) = self.selected_track {
-                ui.menu_button(text::TRACK_ACTIONS, |ui| self.track_menu(ui, track));
+            if let Some(track) = self.selected_track
+                && ui.button(text::NEW_CLIP).clicked()
+            {
+                action = Some(Action::NewClip(track, self.cursor));
             }
-            if let Some((track, clip)) = clip {
-                ui.menu_button(text::CLIP_ACTIONS, |ui| {
-                    action = self.clip_menu(ui, track, clip);
+            if compact && !self.model.tracks().is_empty() {
+                ui.menu_button(text::EDITOR_MORE, |ui| {
+                    self.tools(ui, clip, catalog, &mut action)
                 });
-            }
-            if !self.model.tracks().is_empty() {
-                ui.menu_button(text::TIMELINE_VIEW, |ui| self.view_menu(ui));
+            } else {
+                self.tools(ui, clip, catalog, &mut action);
             }
         });
         if let Some(notice) = self.notice {
@@ -186,7 +216,70 @@ impl ArrangementPanel {
             ui.centered_and_justified(|ui| ui.label(text::ARRANGEMENT_EMPTY));
             return None;
         }
-        self.timeline(ui, snapshot, sources).or(action)
+        self.timeline(ui, snapshot, catalog).or(action)
+    }
+
+    fn tools(
+        &mut self,
+        ui: &mut Ui,
+        clip: Option<(TrackId, Clip)>,
+        catalog: &[PatternChoice],
+        action: &mut Option<Action>,
+    ) {
+        if let Some(track) = self.selected_track {
+            self.placement_menu(ui, track, catalog);
+            ui.menu_button(text::TRACK_ACTIONS, |ui| {
+                *action = self.track_menu(ui, track).or(action.take());
+            });
+        }
+        if let Some((track, clip)) = clip {
+            ui.menu_button(text::CLIP_ACTIONS, |ui| {
+                *action = self.clip_menu(ui, track, clip, catalog).or(action.take());
+            });
+        }
+        if !self.model.tracks().is_empty() {
+            ui.menu_button(text::TIMELINE_VIEW, |ui| self.view_menu(ui));
+        }
+    }
+
+    fn placement_menu(&mut self, ui: &mut Ui, id: TrackId, catalog: &[PatternChoice]) {
+        let Some(track) = self.model.track(id) else {
+            return;
+        };
+        let current = self.placement_choice(id, catalog);
+        let label = current.map_or_else(
+            || text::PLACEMENT.to_owned(),
+            |choice| format!("{} {}", text::PLACE, choice.name),
+        );
+        let instrument = track.instrument;
+        ui.menu_button(label, |ui| {
+            if ui
+                .selectable_label(current.is_none(), text::SELECT_ONLY)
+                .clicked()
+            {
+                self.placement.remove(&id);
+                ui.close();
+            }
+            for choice in catalog
+                .iter()
+                .filter(|choice| instrument.accepts(choice.source))
+            {
+                let active = current.is_some_and(|active| active.source == choice.source);
+                if ui.selectable_label(active, &choice.name).clicked() {
+                    self.placement.insert(id, choice.source);
+                    ui.close();
+                }
+            }
+        });
+    }
+
+    fn placement_choice<'a>(
+        &self,
+        id: TrackId,
+        catalog: &'a [PatternChoice],
+    ) -> Option<&'a PatternChoice> {
+        let source = self.placement.get(&id)?;
+        catalog.iter().find(|choice| choice.source == *source)
     }
 
     fn view_menu(&mut self, ui: &mut Ui) {
@@ -207,10 +300,9 @@ impl ArrangementPanel {
         ui.label(text::TIMELINE_RULER_HINT);
     }
 
-    fn track_menu(&mut self, ui: &mut Ui, id: TrackId) {
-        let Some(track) = self.model.track(id) else {
-            return;
-        };
+    fn track_menu(&mut self, ui: &mut Ui, id: TrackId) -> Option<Action> {
+        let track = self.model.track(id)?;
+        let mut action = None;
         let mut title = track.title.clone();
         let current = track.instrument;
         let allowed = INSTRUMENTS.map(|instrument| {
@@ -244,8 +336,11 @@ impl ArrangementPanel {
                         )
                         .on_disabled_hover_text(text::INCOMPATIBLE_TRACK)
                         .clicked()
+                        && instrument != current
+                        && self.model.set_instrument(id, instrument)
                     {
-                        self.model.set_instrument(id, instrument);
+                        self.placement.remove(&id);
+                        action = Some(Action::Inspect(id));
                     }
                 }
             });
@@ -275,19 +370,46 @@ impl ArrangementPanel {
         }
         if ui.button(text::DELETE_TRACK).clicked() {
             self.model.remove_track(id);
+            self.placement.remove(&id);
             self.selected_track = None;
             self.selected_clip = None;
             ui.close();
         }
+        action
     }
 
-    fn clip_menu(&mut self, ui: &mut Ui, track: TrackId, clip: Clip) -> Option<Action> {
+    fn clip_menu(
+        &mut self,
+        ui: &mut Ui,
+        track: TrackId,
+        clip: Clip,
+        catalog: &[PatternChoice],
+    ) -> Option<Action> {
         if ui.button(text::OPEN_CLIP).clicked() {
             ui.close();
-            return self
-                .model
-                .track(track)
-                .map(|track| Action::Open(track.instrument, clip.source));
+            return Some(Action::Open(clip.id));
+        }
+        if ui.button(text::MAKE_UNIQUE).clicked() {
+            ui.close();
+            return Some(Action::MakeUnique(clip.id));
+        }
+        if matches!(clip.source, ClipSource::Drums(_))
+            && ui
+                .button(text::SPLIT_PADS)
+                .on_hover_text(text::SPLIT_PADS_HINT)
+                .clicked()
+        {
+            ui.close();
+            return Some(Action::SplitPads(clip.id));
+        }
+        let mut name = source_name(catalog, clip.source).to_owned();
+        let label = ui.label(text::PATTERN_NAME).id;
+        if ui
+            .text_edit_singleline(&mut name)
+            .labelled_by(label)
+            .changed()
+        {
+            return Some(Action::RenamePattern(clip.source, name));
         }
         if ui.button(text::DUPLICATE_CLIP).clicked() {
             let step = SNAP[self.snap];
@@ -317,7 +439,12 @@ impl ArrangementPanel {
         None
     }
 
-    fn timeline(&mut self, ui: &mut Ui, snapshot: Snapshot, sources: Sources) -> Option<Action> {
+    fn timeline(
+        &mut self,
+        ui: &mut Ui,
+        snapshot: Snapshot,
+        catalog: &[PatternChoice],
+    ) -> Option<Action> {
         if ui.available_height() < RULER + ROW * 0.45 {
             self.cancel_drag();
             return None;
@@ -344,8 +471,8 @@ impl ArrangementPanel {
                     beat,
                     header,
                 };
-                let action = self.pointer(ui, &response, grid, sources);
-                self.paint(ui, grid, snapshot);
+                let action = self.pointer(ui, &response, grid, catalog);
+                let track_header = self.paint(ui, grid, snapshot, catalog);
                 if let Some(pointer) = response.hover_pos()
                     && pointer.x >= grid.timeline_left()
                 {
@@ -354,16 +481,18 @@ impl ArrangementPanel {
                     } else if let Some(track) = self.model.tracks().get(grid.row(pointer)) {
                         if self.hit(grid, pointer).is_some() {
                             response.on_hover_text(text::CLIP_EDIT_HINT);
-                        } else {
+                        } else if let Some(choice) = self.placement_choice(track.id, catalog) {
                             response.on_hover_text(format!(
                                 "{} {}",
                                 text::INSERT_PATTERN,
-                                source_name(sources.for_instrument(track.instrument).0)
+                                choice.name
                             ));
+                        } else {
+                            response.on_hover_text(text::NEW_CLIP_HINT);
                         }
                     }
                 }
-                action
+                action.or_else(|| track_header.map(Action::Inspect))
             })
             .inner
     }
@@ -373,7 +502,7 @@ impl ArrangementPanel {
         ui: &Ui,
         response: &egui::Response,
         grid: Grid,
-        sources: Sources,
+        catalog: &[PatternChoice],
     ) -> Option<Action> {
         if !ui.input(|input| input.focused) {
             self.cancel_drag();
@@ -425,6 +554,7 @@ impl ArrangementPanel {
                         .then_some(text::CLIP_NO_SPACE);
                     if self.notice.is_none() {
                         self.selected_track = Some(target);
+                        return Some(Action::Inspect(target));
                     }
                 }
                 Drag::Region { .. } => {}
@@ -441,6 +571,7 @@ impl ArrangementPanel {
             self.selected_clip = Some(clip.id);
             self.selected_track = Some(track);
             response.surrender_focus();
+            return Some(Action::Inspect(track));
         }
         if !response.clicked_by(primary) {
             return None;
@@ -455,21 +586,28 @@ impl ArrangementPanel {
             return None;
         }
         let track = self.model.tracks().get(grid.row(pos))?;
-        let instrument = track.instrument;
         let id = track.id;
         self.selected_track = Some(id);
         if let Some((_, clip)) = target {
             self.selected_clip = Some(clip.id);
+            self.cursor = clip.start;
             if response.double_clicked() {
-                return Some(Action::Open(instrument, clip.source));
+                return Some(Action::Open(clip.id));
             }
         } else {
             let start = self.snap_at(grid, pos);
-            let (source, duration) = sources.for_instrument(instrument);
-            self.selected_clip = self.model.insert(id, source, start, duration);
-            self.notice = self.selected_clip.is_none().then_some(text::CLIP_NO_SPACE);
+            self.cursor = start;
+            if let Some(choice) = self.placement_choice(id, catalog) {
+                self.selected_clip = self.model.insert(id, choice.source, start, choice.duration);
+                self.notice = self.selected_clip.is_none().then_some(text::CLIP_NO_SPACE);
+            } else {
+                self.selected_clip = None;
+                if response.double_clicked() {
+                    return Some(Action::NewClip(id, start));
+                }
+            }
         }
-        None
+        Some(Action::Inspect(id))
     }
 
     fn update_drag(&mut self, grid: Grid, pointer: Pos2) {
@@ -535,7 +673,13 @@ impl ArrangementPanel {
             .map(|clip| (track.id, *clip))
     }
 
-    fn paint(&mut self, ui: &mut Ui, grid: Grid, snapshot: Snapshot) {
+    fn paint(
+        &mut self,
+        ui: &mut Ui,
+        grid: Grid,
+        snapshot: Snapshot,
+        catalog: &[PatternChoice],
+    ) -> Option<TrackId> {
         let painter = ui.painter().clone();
         let visible = painter.clip_rect().intersect(Rect::from_min_max(
             pos2(grid.timeline_left(), grid.ruler_top()),
@@ -611,7 +755,7 @@ impl ArrangementPanel {
                     paint_clip(
                         &body,
                         rect,
-                        clip.source,
+                        source_name(catalog, clip.source),
                         track.color,
                         self.selected_clip == Some(clip.id),
                     );
@@ -672,10 +816,10 @@ impl ArrangementPanel {
             ruler_rect.y_range(),
             Stroke::new(1.0, theme::ACTIVE),
         );
-        self.track_headers(ui, grid);
+        self.track_headers(ui, grid)
     }
 
-    fn track_headers(&mut self, ui: &mut Ui, grid: Grid) {
+    fn track_headers(&mut self, ui: &mut Ui, grid: Grid) -> Option<TrackId> {
         let column = Rect::from_min_max(
             pos2(grid.header_left(), grid.ruler_top()),
             pos2(grid.timeline_left(), grid.rect.bottom()),
@@ -728,16 +872,11 @@ impl ArrangementPanel {
             self.selected_clip = None;
             self.notice = None;
         }
+        selection
     }
 }
 
-fn paint_clip(
-    painter: &egui::Painter,
-    rect: Rect,
-    source: ClipSource,
-    color: usize,
-    selected: bool,
-) {
+fn paint_clip(painter: &egui::Painter, rect: Rect, name: &str, color: usize, selected: bool) {
     let paint = painter.with_clip_rect(rect);
     let color = theme::track_color(color);
     paint.rect_filled(
@@ -754,7 +893,7 @@ fn paint_clip(
     paint.text(
         rect.left_center() + vec2(theme::TIGHT, 0.0),
         Align2::LEFT_CENTER,
-        source_name(source),
+        name,
         FontId::proportional(theme::SMALL_TEXT),
         theme::TEXT,
     );
@@ -829,22 +968,6 @@ enum Drag {
     },
 }
 
-#[derive(Clone, Copy)]
-struct Sources {
-    drums: ClipSource,
-    length: u32,
-    piano: ClipSource,
-}
-
-impl Sources {
-    fn for_instrument(self, instrument: Instrument) -> (ClipSource, u32) {
-        match instrument {
-            Instrument::Drums => (self.drums, self.length),
-            Instrument::Synth(_) => (self.piano, PIANO_TICKS),
-        }
-    }
-}
-
 fn nearest(tick: i64, step: u32) -> u32 {
     let step = i64::from(step);
     (((tick + step / 2).div_euclid(step) * step).clamp(0, i64::from(MAX_TIMELINE_TICKS))) as u32
@@ -857,11 +980,11 @@ fn instrument_name(instrument: Instrument) -> &'static str {
     }
 }
 
-fn source_name(source: ClipSource) -> String {
-    match source {
-        ClipSource::Drums(id) => sequencer::pattern_name(id),
-        ClipSource::Piano(id) => piano::melody_name(id),
-    }
+fn source_name(catalog: &[PatternChoice], source: ClipSource) -> &str {
+    catalog
+        .iter()
+        .find(|choice| choice.source == source)
+        .map_or(text::PATTERN, |choice| &choice.name)
 }
 
 fn default_color(instrument: Instrument) -> usize {
@@ -890,11 +1013,12 @@ mod tests {
             .model
             .add_track(Instrument::Drums, "B".into(), 0)
             .unwrap();
-        let sources = Sources {
-            drums: ClipSource::Drums(PatternId(1)),
-            length: TICKS_PER_BAR,
-            piano: ClipSource::Piano(PatternId(1)),
-        };
+        let sources = [PatternChoice {
+            source: ClipSource::Drums(PatternId(1)),
+            duration: TICKS_PER_BAR,
+            name: "Rhythm".into(),
+        }];
+        arrangement.placement.insert(first, sources[0].source);
         let mut frame = |events: Vec<Event>| {
             let mut result = None;
             context
@@ -913,7 +1037,7 @@ mod tests {
                             beat: BEAT,
                             header: HEADER,
                         };
-                        arrangement.pointer(ui, &response, grid, sources);
+                        arrangement.pointer(ui, &response, grid, &sources);
                         result = Some(grid);
                     },
                 )

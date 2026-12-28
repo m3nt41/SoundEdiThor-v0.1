@@ -1,5 +1,20 @@
 # Estado del desarrollo
 
+## Revisión del flujo de composición tras el Batch 09
+
+- Un clip nuevo abre su patrón en **Sequencer** o **Piano Roll**. Cada pestaña recuerda el clip que se abrió en ella. **Place pattern** y **Duplicate linked clip** reutilizan un patrón y **Make unique** permite editar una variación.
+- Cada pista conserva su propio timbre. **Pattern** reproduce el patrón de la pestaña activa y **Song** reproduce los clips del arreglo con su mezcla por pista.
+- **Split pads into tracks** separa los pads programados de un clip en canales con la misma posición, duración, timbre y ajustes iniciales de mezcla. Conserva los demás clips vinculados. El choke de hi-hats se aplica dentro de cada pista.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Formato, `cargo check`, Clippy con `-D warnings` y compilación de Windows | Correctos. El binario muestra `SoundEdiThor 0.1.0`. |
+| `cargo test --workspace --locked --offline --jobs 1` | 63 pruebas sin hardware. Incluyen la independencia de timbres y patrones, el retorno a cada editor y las referencias de clips al separar pads. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | Realtek/WASAPI reprodujo dos pistas a 44,1 y 48 kHz. Los medidores de pista y el solo respondieron en ambas configuraciones, con cero interrupciones reportadas. |
+| Ventana nativa | A 1366 × 768 se creó un clip de batería, se duplicó, se creó una copia independiente y se separaron sus pads en canales del mixer. A 970 × 720 y escala al 150 % se creó un clip melódico, se recuperó al volver del Sequencer y se amplió el Piano Roll. Las instancias de prueba se cerraron. |
+
+La [guía del Arrangement](README.md#organizar-patrones-en-el-arrangement) recoge el recorrido desde un clip vacío hasta una variación o la mezcla de pads.
+
 ## Batch 09 · Mixer verificado
 
 - Cada pista del Arrangement tiene fader en dB, paneo, mute, solo y su propia lectura estéreo. El maestro comparte la ganancia y el mute con la barra superior y permanece a la derecha del mixer.

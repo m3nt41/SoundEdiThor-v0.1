@@ -1,7 +1,7 @@
 # Limitaciones conocidas
 
 - Las pistas, los clips, los ajustes de Kinetik, los patrones y sus niveles de mezcla se conservan durante la sesión. El guardado de proyectos está previsto en el Batch 11. El [roadmap](ROADMAP.md) recoge estas capacidades.
-- El arreglo admite 16 pistas activas y una línea de tiempo de 256 compases. Los clips de una misma pista se colocan sin solaparse. Las pistas que comparten sintetizador usan el mismo preset de ese instrumento.
+- El arreglo admite 16 pistas activas y una línea de tiempo de 256 compases. Los clips de una misma pista se colocan sin solaparse. La opción de separar pads requiere espacio para las pistas resultantes. El hi-hat cerrado corta la cola del abierto cuando comparten una pista de Kinetik Drums.
 - Cada melodía del Piano Roll dura cuatro compases. Al cambiar el patrón o timbre que se está reproduciendo, el motor vuelve a disparar las notas que abarcan el cursor. La grabación desde el teclado está prevista en el Batch 12.
 - En **Song**, los faders corresponden a las pistas del Arrangement. En **Pattern**, la reproducción y las previsualizaciones se controlan con **Master**. La cadena de efectos por canal está prevista en el Batch 10.
 - La corrección PolyBLEP reduce el aliasing de sierra y cuadrada. Las pruebas aún miden residuo al generar tonos agudos. El suavizado de los parámetros en movimiento y las transiciones de voces al reutilizar ranuras corresponden a cada instrumento.

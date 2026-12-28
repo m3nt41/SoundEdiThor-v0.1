@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use eframe::egui::{self, Button, RichText, Stroke, Ui, vec2};
 use soundedithor_audio::Snapshot;
 use soundedithor_instruments::{Drum, DrumParams};
@@ -27,6 +29,7 @@ pub struct SequencerPanel {
     patterns: Vec<Pattern>,
     selected: usize,
     next_id: u64,
+    names: BTreeMap<u64, String>,
     clipboard: Option<Pattern>,
     last_clear: Option<(Pattern, Pattern)>,
 }
@@ -43,6 +46,7 @@ impl Default for SequencerPanel {
             patterns: vec![Pattern::starter(PatternId(1))],
             selected: 0,
             next_id: 2,
+            names: BTreeMap::new(),
             clipboard: None,
             last_clear: None,
         }
@@ -52,6 +56,38 @@ impl Default for SequencerPanel {
 impl SequencerPanel {
     pub fn patterns(&self) -> &[Pattern] {
         &self.patterns
+    }
+
+    pub fn pattern(&self, id: PatternId) -> Option<&Pattern> {
+        self.patterns.iter().find(|pattern| pattern.id == id)
+    }
+
+    pub fn name(&self, id: PatternId) -> String {
+        self.names
+            .get(&id.0)
+            .cloned()
+            .unwrap_or_else(|| pattern_name(id))
+    }
+
+    pub fn rename(&mut self, id: PatternId, name: String) {
+        if self.pattern(id).is_some() {
+            if name.trim().is_empty() {
+                self.names.remove(&id.0);
+            } else {
+                self.names.insert(id.0, name);
+            }
+        }
+    }
+
+    pub fn add_pattern(&mut self, mut pattern: Pattern, name: String) -> PatternId {
+        let id = PatternId(self.next_id);
+        self.next_id += 1;
+        pattern.id = id;
+        self.patterns.push(pattern);
+        if !name.trim().is_empty() {
+            self.names.insert(id.0, format!("{name} {}", id.0));
+        }
+        id
     }
 
     pub fn active_pattern(&self) -> &Pattern {
@@ -75,18 +111,12 @@ impl SequencerPanel {
     }
 
     fn add(&mut self, source: NewPattern) {
-        let id = PatternId(self.next_id);
-        self.next_id += 1;
         let pattern = match source {
-            NewPattern::Blank => Pattern::empty(id),
-            NewPattern::Starter => Pattern::starter(id),
-            NewPattern::Duplicate => {
-                let mut copy = self.patterns[self.selected].clone();
-                copy.id = id;
-                copy
-            }
+            NewPattern::Blank => Pattern::empty(PatternId(0)),
+            NewPattern::Starter => Pattern::starter(PatternId(0)),
+            NewPattern::Duplicate => self.patterns[self.selected].clone(),
         };
-        self.patterns.push(pattern);
+        self.add_pattern(pattern, String::new());
         self.selected = self.patterns.len() - 1;
     }
 
@@ -122,7 +152,8 @@ impl SequencerPanel {
     }
 
     fn delete(&mut self) {
-        self.patterns.remove(self.selected);
+        let removed = self.patterns.remove(self.selected);
+        self.names.remove(&removed.id.0);
         if self.patterns.is_empty() {
             self.add(NewPattern::Blank);
         } else {
@@ -132,10 +163,15 @@ impl SequencerPanel {
 
     pub fn toolbar(&mut self, ui: &mut Ui, arrangement: &Arrangement) {
         egui::ComboBox::from_id_salt("pattern-selector")
-            .selected_text(pattern_name(self.patterns[self.selected].id))
+            .selected_text(self.name(self.patterns[self.selected].id))
             .show_ui(ui, |ui| {
                 for (index, pattern) in self.patterns.iter().enumerate() {
-                    ui.selectable_value(&mut self.selected, index, pattern_name(pattern.id));
+                    let name = self
+                        .names
+                        .get(&pattern.id.0)
+                        .cloned()
+                        .unwrap_or_else(|| pattern_name(pattern.id));
+                    ui.selectable_value(&mut self.selected, index, name);
                 }
             })
             .response

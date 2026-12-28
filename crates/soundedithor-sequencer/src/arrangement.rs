@@ -1,4 +1,4 @@
-use soundedithor_instruments::SynthKind;
+use soundedithor_instruments::{Drum, DrumParams, SynthKind, SynthPatch};
 
 use crate::{PPQ, PatternId, PatternPlayback, PianoPlayback};
 
@@ -8,7 +8,7 @@ pub const MAX_TIMELINE_TICKS: u32 = 256 * TICKS_PER_BAR;
 pub const MIN_FADER_DB: f32 = -60.0;
 pub const MAX_FADER_DB: f32 = 6.0;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TrackId(pub u64);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +24,12 @@ pub enum Instrument {
 pub enum ClipSource {
     Drums(PatternId),
     Piano(PatternId),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TrackSound {
+    Kit(Box<[DrumParams; Drum::ALL.len()]>),
+    Synth(SynthPatch),
 }
 
 impl Instrument {
@@ -103,6 +109,7 @@ pub struct Track {
     pub instrument: Instrument,
     pub color: usize,
     pub mix: MixSettings,
+    pub sound: Option<TrackSound>,
     clips: Vec<Clip>,
 }
 
@@ -127,7 +134,9 @@ impl Arrangement {
             && self.tracks.len() == other.tracks.len()
             && self.tracks.iter().all(|track| {
                 other.track(track.id).is_some_and(|previous| {
-                    track.instrument == previous.instrument && track.clips == previous.clips
+                    track.instrument == previous.instrument
+                        && track.sound == previous.sound
+                        && track.clips == previous.clips
                 })
             })
     }
@@ -161,6 +170,7 @@ impl Arrangement {
             instrument,
             color,
             mix: MixSettings::default(),
+            sound: None,
             clips: Vec::new(),
         });
         Some(id)
@@ -184,6 +194,18 @@ impl Arrangement {
         }
     }
 
+    pub fn set_sound(&mut self, id: TrackId, sound: TrackSound) {
+        if let Some(track) = self.track_mut(id)
+            && matches!(
+                (&sound, track.instrument),
+                (TrackSound::Kit(_), Instrument::Drums)
+                    | (TrackSound::Synth(_), Instrument::Synth(_))
+            )
+        {
+            track.sound = Some(sound);
+        }
+    }
+
     pub fn set_instrument(&mut self, id: TrackId, instrument: Instrument) -> bool {
         let Some(track) = self.track_mut(id) else {
             return false;
@@ -195,7 +217,10 @@ impl Arrangement {
         {
             return false;
         }
-        track.instrument = instrument;
+        if track.instrument != instrument {
+            track.instrument = instrument;
+            track.sound = None;
+        }
         true
     }
 
@@ -204,7 +229,8 @@ impl Arrangement {
             && let Some(target) = index.checked_add_signed(delta)
             && target < self.tracks.len()
         {
-            self.tracks.swap(index, target);
+            let track = self.tracks.remove(index);
+            self.tracks.insert(target, track);
         }
     }
 
@@ -276,6 +302,23 @@ impl Arrangement {
     pub fn duplicate(&mut self, id: ClipId, at: u32) -> Option<ClipId> {
         let (track, clip) = self.clip(id)?;
         self.insert(track, clip.source, at, clip.duration)
+    }
+
+    pub fn replace_source(&mut self, id: ClipId, source: ClipSource) -> bool {
+        let Some((track_id, _)) = self.clip(id) else {
+            return false;
+        };
+        let track = self.track_mut(track_id).unwrap();
+        if !track.instrument.accepts(source) {
+            return false;
+        }
+        track
+            .clips
+            .iter_mut()
+            .find(|clip| clip.id == id)
+            .unwrap()
+            .source = source;
+        true
     }
 
     pub fn place(&mut self, id: ClipId, track: TrackId, start: u32, duration: u32) -> bool {
@@ -356,7 +399,7 @@ pub enum SongPattern {
 impl SongPlayback {
     pub fn compile(
         arrangement: &Arrangement,
-        mut source: impl FnMut(Instrument, ClipSource) -> Option<SongPattern>,
+        mut source: impl FnMut(&Track, ClipSource) -> Option<SongPattern>,
     ) -> Self {
         let mut keys = Vec::new();
         let mut patterns = Vec::new();
@@ -369,12 +412,12 @@ impl SongPlayback {
                     .clips
                     .iter()
                     .filter_map(|clip| {
-                        let key = (track.instrument, clip.source);
+                        let key = (track.instrument, &track.sound, clip.source);
                         let pattern =
                             if let Some(index) = keys.iter().position(|known| *known == key) {
                                 index
                             } else {
-                                patterns.push(source(key.0, key.1)?);
+                                patterns.push(source(track, clip.source)?);
                                 keys.push(key);
                                 patterns.len() - 1
                             };
@@ -469,8 +512,8 @@ mod tests {
             song.insert(track, source, TICKS_PER_BAR, PPQ).unwrap();
             song.insert(track, source, 2 * TICKS_PER_BAR, PPQ).unwrap();
         }
-        let score = SongPlayback::compile(&song, |instrument, _| {
-            Some(match instrument {
+        let score = SongPlayback::compile(&song, |track, _| {
+            Some(match track.instrument {
                 Instrument::Drums => SongPattern::Drums(Box::new(PatternPlayback {
                     pattern: Pattern::empty(PatternId(1)),
                     kit: Drum::ALL.map(Drum::defaults),

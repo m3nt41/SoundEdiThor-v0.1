@@ -817,8 +817,8 @@ mod tests {
                 .insert(synth_track, ClipSource::Piano(id), PPQ, PPQ)
                 .unwrap();
             composition.region = LoopRegion::between(PPQ, 2 * PPQ);
-            let song = Arc::new(SongPlayback::compile(&composition, |instrument, _| {
-                Some(match instrument {
+            let song = Arc::new(SongPlayback::compile(&composition, |track, _| {
+                Some(match track.instrument {
                     Instrument::Drums => SongPattern::Drums(Box::new(drum_playback.clone())),
                     Instrument::Synth(_) => SongPattern::Piano(Box::new(score.clone())),
                 })

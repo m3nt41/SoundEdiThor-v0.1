@@ -10,13 +10,14 @@ mod text;
 mod theme;
 mod transport;
 mod widgets;
+mod workflow;
 
 use eframe::egui::{
     self, Align, Button, Key, KeyboardShortcut, Modifiers, Rect, Ui, UiBuilder, vec2,
 };
 use layout::{Dock, LayoutPreferences, SCALES, WorkspaceRects};
 use soundedithor_instruments::{PresetValue, SynthKind};
-use soundedithor_sequencer::{ClipSource, Instrument, MixSettings};
+use soundedithor_sequencer::{ClipId, Instrument, MixSettings, TrackId};
 use widgets::{PanelIcon, panel};
 
 pub use text::PRODUCT;
@@ -64,6 +65,8 @@ pub struct Workspace {
     editor_tab: EditorTab,
     show_pads: bool,
     instrument: Option<SynthKind>,
+    inspector_track: Option<TrackId>,
+    editor_clips: [Option<ClipId>; 2],
     presets: presets::Presets,
     synth: synth::SynthPanel,
     piano: piano::PianoRoll,
@@ -89,6 +92,8 @@ impl Workspace {
             editor_tab: EditorTab::Sequencer,
             show_pads: false,
             instrument: None,
+            inspector_track: None,
+            editor_clips: [None; 2],
             presets,
             synth,
             piano: piano::PianoRoll::default(),
@@ -234,6 +239,10 @@ impl Workspace {
     }
 
     fn editor(&mut self, ui: &mut Ui, rect: Rect) {
+        let editing = self
+            .editor_track()
+            .and_then(|id| self.arrangement.model.track(id))
+            .map(|track| track.title.clone());
         let body = panel(
             ui,
             rect,
@@ -253,6 +262,13 @@ impl Workspace {
                 {
                     self.layout.focus_editor();
                     ui.ctx().request_repaint();
+                }
+                if let Some(name) = editing {
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&name).color(theme::ACCENT))
+                            .truncate(),
+                    )
+                    .on_hover_text(name);
                 }
             },
         );
@@ -302,19 +318,26 @@ impl Workspace {
         });
         if self.editor_tab == EditorTab::PianoRoll {
             let kind = self.piano.instrument();
+            let context = self.editor_track();
+            let patch = self.patch_for(context, kind);
             if self.show_piano {
                 if !compact {
                     editor.horizontal_wrapped(|ui| {
                         self.piano.toolbar(ui, &mut self.synth, kind);
                     });
                 }
-                self.piano
-                    .show(&mut editor, &self.synth, kind, self.transport.as_mut());
+                self.piano.show(
+                    &mut editor,
+                    &self.synth,
+                    kind,
+                    patch,
+                    self.transport.as_mut(),
+                );
             } else {
                 egui::ScrollArea::vertical()
                     .id_salt("synth-keys")
                     .show(&mut editor, |ui| {
-                        self.synth.keys(ui, kind, self.transport.as_mut());
+                        self.synth.keys(ui, kind, patch, self.transport.as_mut());
                     });
             }
         } else if self.show_pads {
@@ -322,7 +345,9 @@ impl Workspace {
                 .available_rect_before_wrap()
                 .expand(theme::PAD)
                 .intersect(body);
-            self.drums.pads(ui, remaining, self.transport.as_mut());
+            let kit = self.kit_for(self.editor_track());
+            self.drums
+                .pads(ui, remaining, &kit, self.transport.as_mut());
         } else {
             if !compact && !inline_steps {
                 editor.horizontal_wrapped(|ui| self.sequencer.toolbar(ui, &self.arrangement.model));
@@ -341,6 +366,16 @@ impl Workspace {
     }
 
     fn set_editor(&mut self, tab: EditorTab) {
+        if tab == EditorTab::PianoRoll && self.editor_tab != tab {
+            let track = self
+                .editor_track_for(tab)
+                .and_then(|id| self.arrangement.model.track(id));
+            if let Some(Instrument::Synth(kind)) = track.map(|track| track.instrument) {
+                self.piano.select_synth(kind);
+            } else if let Some(kind) = self.instrument {
+                self.piano.select_synth(kind);
+            }
+        }
         self.editor_tab = tab;
         match tab {
             EditorTab::Sequencer => self.show_pads = false,
@@ -366,6 +401,13 @@ impl Workspace {
     }
 
     fn editor_settings(&mut self, ui: &mut Ui, compact: bool) {
+        let track = self.editor_track();
+        if let Some(name) = track
+            .and_then(|id| self.arrangement.model.track(id))
+            .map(|track| track.title.as_str())
+        {
+            ui.label(egui::RichText::new(name).strong());
+        }
         if self.editor_tab == EditorTab::Sequencer {
             if !self.show_pads {
                 self.sequencer.toolbar(ui, &self.arrangement.model);
@@ -384,44 +426,18 @@ impl Workspace {
             .response
             .on_hover_text(text::SYNTH_INSTRUMENT);
         if current != kind {
-            self.select_sound(Some(kind));
+            if let Some(id) = track {
+                self.arrangement
+                    .model
+                    .set_instrument(id, Instrument::Synth(kind));
+                self.inspect_track(id);
+            } else {
+                self.select_sound(Some(kind));
+            }
         }
-        self.synth_presets(ui, kind);
+        self.synth_presets(ui, kind, track);
         if compact && self.show_piano {
             self.piano.pattern_picker(ui);
-        }
-    }
-
-    fn select_sound(&mut self, kind: Option<SynthKind>) {
-        self.instrument = kind;
-        if let Some(kind) = kind {
-            self.piano.select_synth(kind);
-        }
-    }
-
-    fn open_clip(&mut self, instrument: Instrument, source: ClipSource) {
-        match (instrument, source) {
-            (Instrument::Drums, ClipSource::Drums(id)) if self.sequencer.select_pattern(id) => {
-                self.select_sound(None);
-                self.set_editor(EditorTab::Sequencer);
-            }
-            (Instrument::Synth(kind), ClipSource::Piano(id)) if self.piano.select_pattern(id) => {
-                self.select_sound(Some(kind));
-                self.set_editor(EditorTab::PianoRoll);
-            }
-            _ => return,
-        }
-        self.layout.editor_visible = true;
-        self.lower_panel = LowerPanel::Editor;
-    }
-
-    fn synth_presets(&mut self, ui: &mut Ui, kind: SynthKind) {
-        let patch = self.synth.patch(kind);
-        if let Some(PresetValue::Synth { patch, .. }) = self
-            .presets
-            .show(ui, Some(kind), || PresetValue::Synth { kind, patch })
-        {
-            self.synth.set_patch(kind, patch);
         }
     }
 
@@ -454,10 +470,14 @@ impl Workspace {
             egui::ScrollArea::vertical()
                 .id_salt("browser-instruments")
                 .show(&mut library, |library| {
+                    let inspecting_library = self
+                        .inspector_track
+                        .and_then(|id| self.arrangement.model.track(id))
+                        .is_none();
                     let drum_entry = library
                         .add(
                             Button::new(text::KINETIK_DRUMS)
-                                .selected(self.instrument.is_none())
+                                .selected(inspecting_library && self.instrument.is_none())
                                 .wrap()
                                 .min_size(vec2(library.available_width(), 28.0)),
                         )
@@ -471,7 +491,7 @@ impl Workspace {
                     for kind in SynthKind::ALL {
                         let synth_entry = library.add(
                             Button::new(kind.name())
-                                .selected(self.instrument == Some(kind))
+                                .selected(inspecting_library && self.instrument == Some(kind))
                                 .wrap()
                                 .min_size(vec2(library.available_width(), 28.0)),
                         );
@@ -500,23 +520,7 @@ impl Workspace {
                 false,
                 |_| {},
             );
-            let mut controls = drums::panel_content(ui, body, "sound-inspector");
-            if let Some(kind) = self.instrument {
-                self.synth.inspector(&mut controls, kind);
-            } else {
-                controls.horizontal_wrapped(|ui| {
-                    let kit = self.drums.kit();
-                    if let Some(PresetValue::Kit(kit)) = self
-                        .presets
-                        .show(ui, None, || PresetValue::Kit(Box::new(kit)))
-                    {
-                        self.drums.set_kit(*kit);
-                    }
-                });
-                controls.separator();
-                let rest = controls.available_rect_before_wrap();
-                self.drums.inspector(&mut controls, rest);
-            }
+            self.sound_inspector(ui, body);
             widgets::divider(
                 ui,
                 inspector,
@@ -538,21 +542,9 @@ impl Workspace {
             .transport
             .as_ref()
             .map_or_else(Default::default, transport::TransportPanel::snapshot);
-        match self.arrangement.show(
-            &mut timeline,
-            snapshot,
-            self.sequencer.active_pattern(),
-            self.piano.active_pattern(),
-        ) {
-            Some(arrangement::Action::Open(instrument, source)) => {
-                self.open_clip(instrument, source)
-            }
-            Some(arrangement::Action::Seek(tick)) => {
-                if let Some(transport) = &mut self.transport {
-                    transport.seek_song(tick);
-                }
-            }
-            None => {}
+        let catalog = self.catalog();
+        if let Some(action) = self.arrangement.show(&mut timeline, snapshot, &catalog) {
+            self.arrangement_action(action);
         }
         if let Some(editor) = rects.editor {
             self.lower(ui, editor.body);
@@ -567,6 +559,50 @@ impl Workspace {
                 true,
                 &mut self.layout.editor_height,
             );
+        }
+    }
+
+    fn sound_inspector(&mut self, ui: &mut Ui, body: Rect) {
+        let mut controls = drums::panel_content(ui, body, "sound-inspector");
+        let track = self
+            .inspector_track
+            .and_then(|id| self.arrangement.model.track(id));
+        let id = track.map(|track| track.id);
+        let instrument = track.map_or_else(
+            || self.instrument.map_or(Instrument::Drums, Instrument::Synth),
+            |track| track.instrument,
+        );
+        if let Some(track) = track {
+            controls.label(egui::RichText::new(&track.title).strong());
+            controls.separator();
+        }
+        match instrument {
+            Instrument::Synth(kind) => {
+                self.synth_presets(&mut controls, kind, id);
+                let original = self.patch_for(id, kind);
+                let mut patch = original;
+                synth::SynthPanel::inspector(&mut controls, kind, &mut patch);
+                if original != patch {
+                    self.set_patch_for(id, kind, patch);
+                }
+            }
+            Instrument::Drums => {
+                let original = self.kit_for(id);
+                let mut kit = original;
+                controls.horizontal_wrapped(|ui| {
+                    if let Some(PresetValue::Kit(chosen)) =
+                        self.presets.show(ui, id, PresetValue::Kit(Box::new(kit)))
+                    {
+                        kit = *chosen;
+                    }
+                });
+                controls.separator();
+                let rest = controls.available_rect_before_wrap();
+                self.drums.inspector(&mut controls, rest, &mut kit);
+                if original != kit {
+                    self.set_kit_for(id, kit);
+                }
+            }
         }
     }
 
@@ -622,6 +658,9 @@ impl Workspace {
         self.toolbar(ui, toolbar);
         let mut bounds = viewport.shrink(theme::GAP);
         let mut content_top = toolbar.bottom();
+        let editor_track = self.editor_track();
+        let pattern_kit = self.kit_for(editor_track);
+        let patch = self.patch_for(editor_track, self.piano.instrument());
         if let Some(transport) = &mut self.transport {
             let mut row = toolbar.translate(vec2(0.0, theme::BAR_HEIGHT));
             row.max.y = row.top() + theme::TRANSPORT_HEIGHT;
@@ -636,8 +675,9 @@ impl Workspace {
             transport.show(
                 ui,
                 row,
-                self.sequencer.playback(kit),
-                self.piano.playback(&self.synth),
+                (self.editor_tab == EditorTab::Sequencer)
+                    .then(|| self.sequencer.playback(pattern_kit)),
+                (self.editor_tab == EditorTab::PianoRoll).then(|| self.piano.playback(patch)),
                 song,
                 mix,
             );
@@ -645,17 +685,26 @@ impl Workspace {
         }
         bounds.min.y = content_top + theme::GAP;
         self.docks(ui, bounds);
+        let editor_track = self.editor_track();
+        if editor_track.is_none() {
+            self.editor_clips[self.editor_tab as usize] = None;
+        }
         let editor_visible = self.dock_shown(Dock::Editor);
         let piano_active = editor_visible && self.editor_tab == EditorTab::PianoRoll;
         if !piano_active || !self.show_piano {
             self.piano.cancel_drag();
         }
         let piano_instrument = piano_active.then(|| self.piano.instrument());
-        self.synth.select(piano_instrument, self.transport.as_mut());
+        self.synth.select(
+            piano_instrument.map(|kind| (kind, editor_track)),
+            self.transport.as_mut(),
+        );
         if let Some(kind) = piano_instrument {
-            self.synth.input(ui, kind, self.transport.as_mut());
+            let patch = self.patch_for(editor_track, kind);
+            self.synth.input(ui, kind, patch, self.transport.as_mut());
         } else if editor_visible {
-            self.drums.keyboard(ui, self.transport.as_mut());
+            let kit = self.kit_for(editor_track);
+            self.drums.keyboard(ui, &kit, self.transport.as_mut());
         }
         if ui.ctx().zoom_factor() != self.layout.zoom_factor() {
             ui.ctx().set_zoom_factor(self.layout.zoom_factor());

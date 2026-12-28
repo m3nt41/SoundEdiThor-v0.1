@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Revisión del flujo tras el Batch 09
+
+- Creación y edición de patrones desde una pista, con colocación explícita de patrones existentes y copias independientes para variaciones.
+- Timbre por pista y separación de los pads programados en pistas mezclables.
+- Reproducción del patrón del editor activo en Pattern y de los clips del arreglo en Song.
+
 ### Batch 09
 
 - Mixer de pistas y master con faders en dB, paneo, mute, solo de pista y medidores estéreo de pico, RMS y clipping.

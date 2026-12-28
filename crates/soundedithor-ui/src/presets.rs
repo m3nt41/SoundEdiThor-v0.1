@@ -1,6 +1,9 @@
+use std::collections::BTreeMap;
+
 use eframe::egui::{self, Button, Ui};
 use serde::{Deserialize, Serialize};
 use soundedithor_instruments::{FactoryPreset, PresetValue, SynthKind, factory_presets};
+use soundedithor_sequencer::TrackId;
 
 use crate::text;
 
@@ -24,6 +27,7 @@ pub struct Presets {
     user: Vec<UserPreset>,
     next_id: u64,
     selected: [Choice; 4],
+    track_choices: BTreeMap<(TrackId, usize), Choice>,
     rename: Option<(u64, String)>,
     dirty: bool,
 }
@@ -56,6 +60,7 @@ impl Presets {
             user,
             next_id,
             selected: [Choice::Factory(0); 4],
+            track_choices: BTreeMap::new(),
             rename: None,
             dirty: false,
         }
@@ -77,8 +82,8 @@ impl Presets {
         self.dirty
     }
 
-    fn selected_value(&self, slot: usize) -> &PresetValue {
-        match self.selected[slot] {
+    fn value(&self, slot: usize, choice: Choice) -> &PresetValue {
+        match choice {
             Choice::Factory(index) => &self.factory[slot][index].value,
             Choice::User(id) => {
                 &self
@@ -91,8 +96,8 @@ impl Presets {
         }
     }
 
-    fn selected_name(&self, slot: usize) -> &str {
-        match self.selected[slot] {
+    fn name(&self, slot: usize, choice: Choice) -> &str {
+        match choice {
             Choice::Factory(index) => self.factory[slot][index].name,
             Choice::User(id) => {
                 &self
@@ -105,77 +110,126 @@ impl Presets {
         }
     }
 
-    fn save_copy(&mut self, slot: usize, value: PresetValue) {
-        let Some(next) = self.next_id.checked_add(1) else {
-            return;
-        };
+    fn save_copy(&mut self, name: &str, value: PresetValue) -> Option<Choice> {
+        let next = self.next_id.checked_add(1)?;
         let id = self.next_id;
         self.next_id = next;
-        let name = format!("{} {id}", self.selected_name(slot));
+        let name = format!("{name} {id}");
         self.user.push(UserPreset { id, name, value });
-        self.selected[slot] = Choice::User(id);
         self.dirty = true;
+        Some(Choice::User(id))
     }
 
-    fn overwrite(&mut self, slot: usize, value: PresetValue) {
-        if let Choice::User(id) = self.selected[slot]
-            && let Some(preset) = self.user.iter_mut().find(|preset| preset.id == id)
-        {
-            preset.value = value;
-            self.dirty = true;
+    fn choose(&mut self, track: Option<TrackId>, slot: usize, choice: Choice) {
+        if let Some(id) = track {
+            self.track_choices.insert((id, slot), choice);
+        } else {
+            self.selected[slot] = choice;
         }
+    }
+
+    fn selection(
+        &self,
+        track: Option<TrackId>,
+        slot: usize,
+        current: &PresetValue,
+    ) -> Option<Choice> {
+        let Some(id) = track else {
+            return Some(self.selected[slot]);
+        };
+        self.track_choices
+            .get(&(id, slot))
+            .copied()
+            .or_else(|| {
+                self.factory[slot]
+                    .iter()
+                    .position(|preset| &preset.value == current)
+                    .map(Choice::Factory)
+            })
+            .or_else(|| {
+                self.user
+                    .iter()
+                    .find(|preset| &preset.value == current)
+                    .map(|preset| Choice::User(preset.id))
+            })
+    }
+
+    pub fn clear_track_choices(&mut self, track: TrackId) {
+        self.track_choices.retain(|(id, _), _| *id != track);
     }
 
     pub fn show(
         &mut self,
         ui: &mut Ui,
-        kind: Option<SynthKind>,
-        current: impl Fn() -> PresetValue,
+        track: Option<TrackId>,
+        current: PresetValue,
     ) -> Option<PresetValue> {
-        let slot = category(kind);
-        let mut chosen = self.selected[slot];
+        let slot = category_for_value(&current);
+        let before = self.selection(track, slot, &current);
+        let mut chosen = before;
         let mut apply = None;
+        let label = chosen
+            .map_or(text::CUSTOM_SOUND, |choice| self.name(slot, choice))
+            .to_owned();
+        let caption = if chosen.is_some_and(|choice| self.value(slot, choice) != &current) {
+            format!("{label} *")
+        } else {
+            label.clone()
+        };
         egui::ComboBox::from_id_salt("instrument-preset")
-            .selected_text(self.selected_name(slot))
-            .width(120.0)
+            .selected_text(caption)
+            .width(ui.available_width().min(120.0))
+            .truncate()
             .show_ui(ui, |ui| {
                 for (index, preset) in self.factory[slot].iter().enumerate() {
-                    ui.selectable_value(&mut chosen, Choice::Factory(index), preset.name);
+                    ui.selectable_value(&mut chosen, Some(Choice::Factory(index)), preset.name);
                 }
                 for preset in self
                     .user
                     .iter()
                     .filter(|preset| category_for_value(&preset.value) == slot)
                 {
-                    ui.selectable_value(&mut chosen, Choice::User(preset.id), &preset.name);
+                    ui.selectable_value(&mut chosen, Some(Choice::User(preset.id)), &preset.name);
                 }
             });
-        if chosen != self.selected[slot] {
-            self.selected[slot] = chosen;
-            apply = Some(self.selected_value(slot).clone());
+        if chosen != before
+            && let Some(choice) = chosen
+        {
+            self.choose(track, slot, choice);
+            apply = Some(self.value(slot, choice).clone());
         }
         ui.menu_button(text::PRESET_ACTIONS, |ui| {
             if ui.button(text::SAVE_PRESET_COPY).clicked() {
-                self.save_copy(slot, current());
+                if let Some(choice) = self.save_copy(&label, current.clone()) {
+                    self.choose(track, slot, choice);
+                }
                 ui.close();
             }
-            if ui.button(text::DUPLICATE_PRESET).clicked() {
-                let copy = self.selected_value(slot).clone();
-                self.save_copy(slot, copy.clone());
-                apply = Some(copy);
-                ui.close();
+            if let Some(choice) = chosen {
+                if ui.button(text::DUPLICATE_PRESET).clicked() {
+                    let copy = self.value(slot, choice).clone();
+                    let name = self.name(slot, choice).to_owned();
+                    if let Some(new_choice) = self.save_copy(&name, copy.clone()) {
+                        self.choose(track, slot, new_choice);
+                        apply = Some(copy);
+                    }
+                    ui.close();
+                }
+                if ui.button(text::RESTORE_PRESET).clicked() {
+                    apply = Some(self.value(slot, choice).clone());
+                    ui.close();
+                }
             }
-            if ui.button(text::RESTORE_PRESET).clicked() {
-                apply = Some(self.selected_value(slot).clone());
-                ui.close();
-            }
-            if let Choice::User(id) = self.selected[slot] {
-                if ui.button(text::SAVE_PRESET).clicked() {
-                    self.overwrite(slot, current());
+            if let Some(Choice::User(id)) = chosen {
+                if ui.button(text::SAVE_PRESET).clicked()
+                    && let Some(preset) = self.user.iter_mut().find(|preset| preset.id == id)
+                {
+                    preset.value = current.clone();
+                    self.dirty = true;
                     ui.close();
                 }
                 if ui.button(text::RENAME_PRESET).clicked() {
-                    self.rename = Some((id, self.selected_name(slot).to_owned()));
+                    self.rename = Some((id, self.name(slot, Choice::User(id)).to_owned()));
                 }
                 if let Some((target, name)) = &mut self.rename
                     && *target == id
@@ -240,10 +294,11 @@ mod tests {
             kind: SynthKind::Bass,
             patch,
         };
-        presets.save_copy(1, value.clone());
+        let choice = presets.save_copy("Bass", value.clone()).unwrap();
+        presets.choose(None, 1, choice);
         presets.user[0].name = "My glide".to_owned();
         let id = presets.user[0].id;
-        presets.save_copy(1, presets.selected_value(1).clone());
+        presets.save_copy("Bass", presets.value(1, presets.selected[1]).clone());
         assert_ne!(presets.user[1].id, id);
         let mut storage = Storage::default();
         presets.save(&mut storage);
@@ -251,6 +306,6 @@ mod tests {
         assert_eq!(reopened.user[0].name, "My glide");
         assert_eq!(reopened.user[0].id, id);
         assert_eq!(reopened.user[0].value, value);
-        assert_ne!(reopened.selected_value(1), &value);
+        assert_ne!(reopened.value(1, reopened.selected[1]), &value);
     }
 }

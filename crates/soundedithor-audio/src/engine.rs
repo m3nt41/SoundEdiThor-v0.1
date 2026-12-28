@@ -690,8 +690,8 @@ mod tests {
         let mut patch = SynthPatch::default();
         patch.set(SynthParam::Attack, 2.0);
         patch.set(SynthParam::Release, 8.0);
-        let score = Arc::new(SongPlayback::compile(&song, |instrument, _| {
-            Some(match instrument {
+        let score = Arc::new(SongPlayback::compile(&song, |track, _| {
+            Some(match track.instrument {
                 Instrument::Drums => SongPattern::Drums(Box::new(drums.clone())),
                 Instrument::Synth(kind) => {
                     SongPattern::Piano(Box::new(phrase.compile(kind, patch)))

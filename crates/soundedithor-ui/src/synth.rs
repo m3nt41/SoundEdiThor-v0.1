@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use eframe::egui::{self, Button, Key, Modifiers, RichText, Sense, Ui};
 use soundedithor_instruments::{ParamControl, ParamCurve, SynthEvent, SynthKind, SynthPatch};
+use soundedithor_sequencer::TrackId;
 
 use crate::{presets::Presets, text, theme, transport::TransportPanel};
 
@@ -27,7 +28,7 @@ pub struct SynthPanel {
     octaves: [u8; 3],
     keys: [Option<u8>; KEYS.len()],
     pointer: Option<u8>,
-    current: Option<SynthKind>,
+    current: Option<(SynthKind, Option<TrackId>)>,
 }
 
 impl SynthPanel {
@@ -49,10 +50,14 @@ impl SynthPanel {
         self.patches[kind as usize] = patch;
     }
 
-    pub fn select(&mut self, kind: Option<SynthKind>, transport: Option<&mut TransportPanel>) {
-        if self.current != kind {
+    pub fn select(
+        &mut self,
+        voice: Option<(SynthKind, Option<TrackId>)>,
+        transport: Option<&mut TransportPanel>,
+    ) {
+        if self.current != voice {
             self.release_all(transport);
-            self.current = kind;
+            self.current = voice;
         }
     }
 
@@ -66,7 +71,13 @@ impl SynthPanel {
         self.keys.fill(None);
     }
 
-    pub fn input(&mut self, ui: &Ui, kind: SynthKind, mut transport: Option<&mut TransportPanel>) {
+    pub fn input(
+        &mut self,
+        ui: &Ui,
+        kind: SynthKind,
+        patch: SynthPatch,
+        mut transport: Option<&mut TransportPanel>,
+    ) {
         if !ui.input(|input| input.focused) {
             self.release_all(transport);
             return;
@@ -103,11 +114,7 @@ impl SynthPanel {
                 if self.pointer == Some(note)
                     || self.send(
                         ui,
-                        SynthEvent::On {
-                            kind,
-                            patch: self.patch(kind),
-                            note,
-                        },
+                        SynthEvent::On { kind, patch, note },
                         transport.as_deref_mut(),
                     )
                 {
@@ -126,6 +133,7 @@ impl SynthPanel {
         &mut self,
         ui: &mut Ui,
         kind: SynthKind,
+        patch: SynthPatch,
         mut transport: Option<&mut TransportPanel>,
     ) {
         ui.horizontal(|ui| {
@@ -168,15 +176,7 @@ impl SynthPanel {
             }
             if let Some(note) = pressed
                 && (self.keys.contains(&Some(note))
-                    || self.send(
-                        ui,
-                        SynthEvent::On {
-                            kind,
-                            patch: self.patch(kind),
-                            note,
-                        },
-                        transport,
-                    ))
+                    || self.send(ui, SynthEvent::On { kind, patch, note }, transport))
             {
                 self.pointer = Some(note);
             }
@@ -192,10 +192,9 @@ impl SynthPanel {
         self.keys.contains(&Some(pitch))
     }
 
-    pub fn inspector(&mut self, ui: &mut Ui, kind: SynthKind) {
+    pub fn inspector(ui: &mut Ui, kind: SynthKind, patch: &mut SynthPatch) {
         ui.label(RichText::new(kind.name()).strong());
         ui.separator();
-        let patch = &mut self.patches[kind as usize];
         egui::ScrollArea::vertical()
             .id_salt("synth-parameters")
             .show(ui, |ui| {
@@ -274,7 +273,7 @@ mod tests {
         let ctx = egui::Context::default();
         let kind = SynthKind::Astra;
         let mut synth = SynthPanel::new(&Presets::default());
-        synth.select(Some(kind), None);
+        synth.select(Some((kind, None)), None);
         synth.keys[0] = Some(synth.note(kind, 0));
         synth.octaves[kind as usize] += 1;
         assert!(synth.held(60));
@@ -284,7 +283,7 @@ mod tests {
             focused: false,
             ..Default::default()
         };
-        ctx.run_ui(input, |ui| synth.input(ui, kind, None))
+        ctx.run_ui(input, |ui| synth.input(ui, kind, synth.patch(kind), None))
             .textures_delta
             .clear();
         assert!(!synth.held(60));

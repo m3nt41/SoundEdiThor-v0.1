@@ -5,7 +5,7 @@ mod piano;
 pub use arrangement::{
     Arrangement, Clip, ClipId, ClipSource, Instrument, LoopRegion, MAX_FADER_DB,
     MAX_TIMELINE_TICKS, MIN_FADER_DB, MixSettings, SUPPORTED_TRACKS, SongClip, SongPattern,
-    SongPlayback, SongTrack, TICKS_PER_BAR, Track, TrackId,
+    SongPlayback, SongTrack, TICKS_PER_BAR, Track, TrackId, TrackSound,
 };
 pub use piano::{
     MAX_NOTES, NoteGate, NoteId, PIANO_TICKS, PPQ, PianoClock, PianoNote, PianoPattern,
@@ -139,6 +139,24 @@ impl Pattern {
             lane.enabled = 0;
             lane.velocity = [100; MAX_STEPS];
         }
+    }
+
+    /// Isolate each programmed pad while keeping its steps, swing and prior mute/solo result.
+    pub fn split_pads(&self) -> impl Iterator<Item = (Drum, Self)> + '_ {
+        let any_solo = self.lanes.iter().any(|lane| lane.solo);
+        Drum::ALL.into_iter().filter_map(move |drum| {
+            let mut lane = *self.lane(drum);
+            if lane.enabled == 0 {
+                return None;
+            }
+            lane.muted |= any_solo && !lane.solo;
+            lane.solo = false;
+            let mut pattern = Self::empty(self.id);
+            pattern.length = self.length;
+            pattern.swing = self.swing;
+            *pattern.lane_mut(drum) = lane;
+            Some((drum, pattern))
+        })
     }
 }
 

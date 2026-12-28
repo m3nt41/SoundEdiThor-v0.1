@@ -5,7 +5,7 @@ use eframe::egui::{
     self, Align2, ComboBox, DragValue, FontId, Key, Modifiers, PointerButton, Pos2, Rect,
     ScrollArea, Sense, Stroke, StrokeKind, Ui, pos2, vec2,
 };
-use soundedithor_instruments::SynthKind;
+use soundedithor_instruments::{SynthKind, SynthPatch};
 use soundedithor_sequencer::{
     MAX_NOTES, NoteId, PIANO_TICKS, PPQ, PatternId, PianoNote, PianoPattern, PianoPlayback,
 };
@@ -25,6 +25,7 @@ pub struct PianoRoll {
     pattern: PianoPattern,
     selected_pattern: PatternId,
     stored_patterns: BTreeMap<u64, PianoPattern>,
+    names: BTreeMap<u64, String>,
     next_pattern: u64,
     owner: SynthKind,
     cached: Option<(PianoPattern, PianoPlayback)>,
@@ -46,6 +47,7 @@ impl Default for PianoRoll {
             pattern: PianoPattern::default(),
             selected_pattern: PatternId(1),
             stored_patterns: BTreeMap::new(),
+            names: BTreeMap::new(),
             next_pattern: 2,
             owner: SynthKind::Astra,
             cached: None,
@@ -80,6 +82,41 @@ impl PianoRoll {
         )
     }
 
+    pub fn pattern(&self, id: PatternId) -> Option<&PianoPattern> {
+        if self.selected_pattern == id {
+            Some(&self.pattern)
+        } else {
+            self.stored_patterns.get(&id.0)
+        }
+    }
+
+    pub fn name(&self, id: PatternId) -> String {
+        self.names
+            .get(&id.0)
+            .cloned()
+            .unwrap_or_else(|| melody_name(id))
+    }
+
+    pub fn rename(&mut self, id: PatternId, name: String) {
+        if self.pattern(id).is_some() {
+            if name.trim().is_empty() {
+                self.names.remove(&id.0);
+            } else {
+                self.names.insert(id.0, name);
+            }
+        }
+    }
+
+    pub fn add_pattern(&mut self, pattern: PianoPattern, name: String) -> PatternId {
+        let id = PatternId(self.next_pattern);
+        self.next_pattern += 1;
+        self.stored_patterns.insert(id.0, pattern);
+        if !name.trim().is_empty() {
+            self.names.insert(id.0, format!("{name} {}", id.0));
+        }
+        id
+    }
+
     pub fn select_pattern(&mut self, id: PatternId) -> bool {
         if id == self.selected_pattern {
             return true;
@@ -103,11 +140,11 @@ impl PianoRoll {
         let mut choices: Vec<_> = self.patterns().map(|(id, _)| id).collect();
         choices.sort_unstable_by_key(|id| id.0);
         ComboBox::from_id_salt("melody-pattern")
-            .selected_text(melody_name(self.selected_pattern))
+            .selected_text(self.name(self.selected_pattern))
             .show_ui(ui, |ui| {
                 for id in choices {
                     if ui
-                        .selectable_label(id == self.selected_pattern, melody_name(id))
+                        .selectable_label(id == self.selected_pattern, self.name(id))
                         .clicked()
                     {
                         self.select_pattern(id);
@@ -115,9 +152,7 @@ impl PianoRoll {
                 }
                 ui.separator();
                 if ui.button(text::NEW_MELODY).clicked() {
-                    let id = PatternId(self.next_pattern);
-                    self.next_pattern += 1;
-                    self.stored_patterns.insert(id.0, PianoPattern::default());
+                    let id = self.add_pattern(PianoPattern::default(), String::new());
                     self.select_pattern(id);
                     ui.close();
                 }
@@ -128,8 +163,7 @@ impl PianoRoll {
         self.owner = kind;
     }
 
-    pub fn playback(&mut self, synth: &SynthPanel) -> &PianoPlayback {
-        let patch = synth.patch(self.owner);
+    pub fn playback(&mut self, patch: SynthPatch) -> &PianoPlayback {
         if self.cached.as_ref().is_none_or(|(pattern, playback)| {
             *pattern != self.pattern || playback.kind != self.owner || playback.patch != patch
         }) {
@@ -184,6 +218,7 @@ impl PianoRoll {
         ui: &mut Ui,
         synth: &SynthPanel,
         kind: SynthKind,
+        patch: SynthPatch,
         mut transport: Option<&mut TransportPanel>,
     ) {
         self.shortcuts(ui);
@@ -197,7 +232,7 @@ impl PianoRoll {
         if let Some((pitch, velocity)) = preview
             && let Some(transport) = transport.as_mut()
         {
-            transport.audition(kind, synth.patch(kind), pitch, velocity);
+            transport.audition(kind, patch, pitch, velocity);
         }
     }
 
