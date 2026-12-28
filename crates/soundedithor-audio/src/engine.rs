@@ -2,9 +2,13 @@ use cpal::{FromSample, SizedSample};
 use soundedithor_dsp::{LinearRamp, Oscillator, Waveform, clip_sample, seconds_to_frames};
 use soundedithor_instruments::{DrumHit, DrumRack, SynthEvent, SynthKind, SynthPatch, SynthRack};
 use soundedithor_sequencer::{
-    NoteGate, PPQ, PatternId, PatternPlayback, PianoClock, PianoPlayback, StepClock,
+    MAX_TIMELINE_TICKS, PPQ, PatternId, PatternPlayback, PianoClock, PianoPlayback, SongPlayback,
+    StepClock,
 };
+use std::sync::Arc;
 use std::time::Instant;
+
+use crate::song::{SongEngine, native_ticks, play_piano};
 
 pub const MIN_BPM: u16 = 40;
 pub const MAX_BPM: u16 = 240;
@@ -19,8 +23,16 @@ pub enum Transport {
     Paused,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlaybackMode {
+    #[default]
+    Pattern,
+    Song,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Controls {
+    pub mode: PlaybackMode,
     pub bpm: u16,
     pub looping: bool,
     pub metronome: bool,
@@ -30,6 +42,7 @@ pub struct Controls {
 impl Default for Controls {
     fn default() -> Self {
         Self {
+            mode: PlaybackMode::Pattern,
             bpm: 120,
             looping: false,
             metronome: false,
@@ -41,6 +54,7 @@ impl Default for Controls {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Snapshot {
     pub state: Transport,
+    pub mode: PlaybackMode,
     pub frames: u64,
     pub sample_rate: u32,
     pub beats: u64,
@@ -53,6 +67,7 @@ pub struct Snapshot {
     pub pattern_id: Option<PatternId>,
     pub pattern_step: Option<usize>,
     pub piano_tick: u32,
+    pub song_tick: u32,
 }
 
 impl Snapshot {
@@ -75,6 +90,7 @@ pub(crate) struct Engine {
     ticks: u64,
     frames: u64,
     state: Transport,
+    mode: PlaybackMode,
     tone: Oscillator,
     click: Oscillator,
     click_level: LinearRamp,
@@ -94,6 +110,7 @@ pub(crate) struct Engine {
     pattern: Option<PatternPlayback>,
     step_clock: StepClock,
     pattern_step: Option<usize>,
+    song: SongEngine,
     load: f32,
 }
 
@@ -101,10 +118,11 @@ impl Engine {
     pub fn new(rate: u32) -> Self {
         Self {
             rate,
-            ticks_per_beat: u64::from(rate) * 60,
+            ticks_per_beat: u64::from(rate.max(1)) * 60,
             ticks: 0,
             frames: 0,
             state: Transport::Stopped,
+            mode: PlaybackMode::Pattern,
             tone: Oscillator::new(rate, Waveform::Sine, 220.0),
             click: Oscillator::new(rate, Waveform::Sine, 1000.0),
             click_level: LinearRamp::new(0.0),
@@ -124,14 +142,23 @@ impl Engine {
             pattern: None,
             step_clock: StepClock::default(),
             pattern_step: None,
+            song: SongEngine::new(rate),
             load: 0.0,
         }
     }
 
     pub fn command(&mut self, state: Transport) {
+        if state == Transport::Playing
+            && self.state == Transport::Stopped
+            && self.mode == PlaybackMode::Song
+            && self.ticks == native_ticks(self.song.end(), self.ticks_per_beat)
+        {
+            self.move_to(0, 1);
+        }
         self.state = state;
         if state != Transport::Playing {
             self.reset_piano();
+            self.song.reset();
         }
         if state == Transport::Stopped {
             self.frames = 0;
@@ -144,6 +171,23 @@ impl Engine {
             self.step_clock.reset();
             self.pattern_step = None;
         }
+    }
+
+    pub fn set_mode(&mut self, mode: PlaybackMode, bpm: u16) {
+        if self.mode != mode {
+            self.mode = mode;
+            self.drums.stop();
+            self.move_to(0, u64::from(bpm.max(1)));
+        }
+    }
+
+    pub fn seek(&mut self, tick: u32, bpm: u16) {
+        let position = native_ticks(tick.min(MAX_TIMELINE_TICKS), self.ticks_per_beat);
+        self.move_to(position, u64::from(bpm.max(1)));
+    }
+
+    pub fn set_song(&mut self, song: Arc<SongPlayback>) -> Option<Arc<SongPlayback>> {
+        self.song.replace(song)
     }
 
     pub fn preview(&mut self, hit: DrumHit) {
@@ -175,6 +219,19 @@ impl Engine {
         self.piano_synth.event(SynthEvent::ReleaseAll);
     }
 
+    fn move_to(&mut self, tick: u64, step: u64) {
+        self.ticks = tick;
+        self.frames = tick / step;
+        self.beat_start = tick.is_multiple_of(self.ticks_per_beat);
+        self.reset_piano();
+        self.song.reset();
+        if let Some(playback) = &self.pattern {
+            self.step_clock
+                .seek(tick, self.ticks_per_beat, playback.pattern.swing);
+            self.pattern_step = self.step_clock.current(playback.pattern.length);
+        }
+    }
+
     pub fn set_pattern(&mut self, pattern: Option<PatternPlayback>) {
         if let Some(playback) = &pattern {
             if self.pattern.is_none() {
@@ -197,39 +254,56 @@ impl Engine {
         controls: Controls,
         start: Instant,
     ) -> Snapshot {
+        self.set_mode(controls.mode, controls.bpm);
+        let in_song = self.mode == PlaybackMode::Song;
+        let step = u64::from(controls.bpm.max(1));
+        let pattern_loop_ticks = LOOP_BEATS * self.ticks_per_beat;
+        let song_end = native_ticks(self.song.end(), self.ticks_per_beat);
+        let (loop_start, loop_end) = if in_song {
+            let region = self.song.region();
+            (
+                native_ticks(region.start, self.ticks_per_beat),
+                native_ticks(region.end, self.ticks_per_beat),
+            )
+        } else {
+            (0, pattern_loop_ticks)
+        };
+        if self.state == Transport::Playing {
+            if controls.looping && (self.ticks < loop_start || self.ticks >= loop_end) {
+                let offset = if in_song {
+                    loop_start
+                } else {
+                    self.ticks % loop_end
+                };
+                self.move_to(offset, step);
+            } else if in_song && !controls.looping && self.ticks >= song_end {
+                self.state = Transport::Stopped;
+                self.song.reset();
+            }
+        }
         let playing = self.state == Transport::Playing;
         self.gain.set_target(controls.gain, self.gain_frames);
         self.transport_level
             .set_target(if playing { 1.0 } else { 0.0 }, self.gain_frames);
         self.tone_level.set_target(
-            if playing && self.pattern.is_none() && self.piano.is_none() {
+            if playing && !in_song && self.pattern.is_none() && self.piano.is_none() {
                 1.0
             } else {
                 0.0
             },
             self.gain_frames,
         );
-        let step = u64::from(controls.bpm);
-        let loop_ticks = LOOP_BEATS * self.ticks_per_beat;
         let rate = self.rate as f32;
         let mut peak = [0.0_f32; 2];
         let mut energy = [0.0; 2];
         let mut clipping = false;
 
-        if playing && controls.looping && self.ticks >= loop_ticks {
-            self.ticks %= loop_ticks;
-            self.frames = self.ticks / step;
-            self.reset_piano();
-            if let Some(playback) = &self.pattern {
-                self.step_clock
-                    .seek(self.ticks, self.ticks_per_beat, playback.pattern.swing);
-                self.pattern_step = self.step_clock.current(playback.pattern.length);
-            }
-        }
         let mut buffer = data.chunks_exact_mut(channels);
         let count = buffer.len();
         for frame in &mut buffer {
+            let playing = self.state == Transport::Playing;
             if playing
+                && !in_song
                 && let Some(playback) = &self.pattern
                 && let Some(index) =
                     self.step_clock
@@ -248,21 +322,18 @@ impl Engine {
                 self.click_level.reset(1.0);
                 self.click_level.set_target(0.0, self.click_frames);
             }
-            if playing && let Some(piano) = &self.piano {
-                self.piano_clock
-                    .advance(self.ticks, self.ticks_per_beat, piano, |gate| {
-                        let kind = piano.kind;
-                        self.piano_synth.event(match gate {
-                            NoteGate::On { pitch, velocity } => SynthEvent::OnVelocity {
-                                kind,
-                                patch: piano.patch,
-                                note: pitch,
-                                velocity,
-                            },
-                            NoteGate::Off(note) => SynthEvent::Off { kind, note },
-                            NoteGate::ReleaseAll => SynthEvent::ReleaseAll,
-                        });
-                    });
+            if playing {
+                if in_song {
+                    self.song.advance(self.ticks, self.ticks_per_beat, step);
+                } else if let Some(piano) = &self.piano {
+                    play_piano(
+                        &mut self.piano_synth,
+                        &mut self.piano_clock,
+                        piano,
+                        self.ticks,
+                        self.ticks_per_beat,
+                    );
+                }
             }
             if self.audition_frames > 0 {
                 self.audition_frames -= 1;
@@ -287,8 +358,14 @@ impl Engine {
             let synth = self.synth.tick();
             let piano = self.piano_synth.tick();
             let audition = self.audition.tick();
+            let song = self.song.tick();
             let stereo = std::array::from_fn::<_, 2, _>(|channel| {
-                (sample + drums[channel] + synth[channel] + piano[channel] + audition[channel])
+                (sample
+                    + drums[channel]
+                    + synth[channel]
+                    + piano[channel]
+                    + audition[channel]
+                    + song[channel])
                     * gain
             });
             let limited = stereo.map(clip_sample);
@@ -314,11 +391,17 @@ impl Engine {
                 self.frames += 1;
                 self.ticks += step;
                 self.beat_start = self.ticks / self.ticks_per_beat != beat;
-                if controls.looping && self.ticks >= loop_ticks {
-                    self.ticks -= loop_ticks;
-                    self.frames = 0;
+                if controls.looping && self.ticks >= loop_end {
+                    let next = loop_start + (self.ticks - loop_end) % (loop_end - loop_start);
+                    self.move_to(next, step);
+                    // The first sample at a nonzero overshoot still crosses the loop start.
+                    self.beat_start = loop_start.is_multiple_of(self.ticks_per_beat);
                     self.step_clock.reset();
-                    self.reset_piano();
+                } else if in_song && !controls.looping && self.ticks >= song_end {
+                    self.ticks = song_end;
+                    self.state = Transport::Stopped;
+                    self.song.reset();
+                    self.transport_level.set_target(0.0, self.gain_frames);
                 }
             }
         }
@@ -330,6 +413,7 @@ impl Engine {
         }
         Snapshot {
             state: self.state,
+            mode: self.mode,
             frames: self.frames,
             sample_rate: self.rate,
             beats: self.ticks / self.ticks_per_beat,
@@ -339,9 +423,18 @@ impl Engine {
             clipping,
             load: self.load,
             xruns: 0,
-            pattern_id: self.pattern.as_ref().map(|playback| playback.pattern.id),
-            pattern_step: self.pattern_step,
-            piano_tick: ((self.ticks % loop_ticks) * u64::from(PPQ) / self.ticks_per_beat) as u32,
+            pattern_id: self
+                .pattern
+                .as_ref()
+                .filter(|_| !in_song)
+                .map(|playback| playback.pattern.id),
+            pattern_step: self.pattern_step.filter(|_| !in_song),
+            piano_tick: ((self.ticks % pattern_loop_ticks) * u64::from(PPQ) / self.ticks_per_beat)
+                as u32,
+            song_tick: u32::try_from(
+                self.ticks.saturating_mul(u64::from(PPQ)) / self.ticks_per_beat,
+            )
+            .unwrap_or(u32::MAX),
         }
     }
 }
@@ -349,6 +442,138 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn song_plays_only_arranged_clips_with_sample_timing_and_stops_at_the_end() {
+        use soundedithor_instruments::{Drum, SynthParam};
+        use soundedithor_sequencer::{
+            Arrangement, ClipSource, Instrument, Pattern, PianoPattern, SongPattern,
+        };
+
+        let mut song = Arrangement::default();
+        let rhythm = song
+            .add_track(Instrument::Drums, "Drums".into(), 0)
+            .unwrap();
+        let melody = song
+            .add_track(Instrument::Synth(SynthKind::Astra), "Keys".into(), 1)
+            .unwrap();
+        let id = PatternId(1);
+        song.insert(rhythm, ClipSource::Drums(id), PPQ, 2 * PPQ)
+            .unwrap();
+        song.insert(melody, ClipSource::Piano(id), PPQ, 2 * PPQ)
+            .unwrap();
+        let mut drum = Pattern::empty(id);
+        drum.lane_mut(Drum::Classic808).toggle(0);
+        let mut kit = Drum::ALL.map(Drum::defaults);
+        kit[Drum::Classic808.index()].pan = -100.0;
+        let drums = PatternPlayback { kit, pattern: drum };
+        let mut phrase = PianoPattern::default();
+        phrase.insert(60, PPQ / 4, PPQ, 80).unwrap();
+        let mut patch = SynthPatch::default();
+        patch.set(SynthParam::Attack, 2.0);
+        patch.set(SynthParam::Release, 8.0);
+        let score = Arc::new(SongPlayback::compile(&song, |instrument, _| {
+            Some(match instrument {
+                Instrument::Drums => SongPattern::Drums(Box::new(drums.clone())),
+                Instrument::Synth(kind) => {
+                    SongPattern::Piano(Box::new(phrase.compile(kind, patch)))
+                }
+            })
+        }));
+        for (rate, bpm) in [(8_000, 120), (44_100, 137)] {
+            let mut engine = Engine::new(rate);
+            engine.set_song(Arc::clone(&score));
+            // A pattern-mode source at zero would be audible before the song begins.
+            engine.set_pattern(Some(drums.clone()));
+            engine.command(Transport::Playing);
+            let controls = Controls {
+                mode: PlaybackMode::Song,
+                bpm,
+                ..Default::default()
+            };
+            let beat = u64::from(rate) * 60;
+            let drum_frame = native_ticks(PPQ, beat).div_ceil(u64::from(bpm)) as usize;
+            let note_frame = native_ticks(PPQ + PPQ / 4, beat).div_ceil(u64::from(bpm)) as usize;
+            let mut pcm = vec![0.0_f32; (note_frame + 160) * 2];
+            let song_position = engine.render(&mut pcm, 2, controls, Instant::now());
+            assert!(pcm[..drum_frame * 2].iter().all(|sample| *sample == 0.0));
+            assert!(
+                pcm[drum_frame * 2..note_frame * 2]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .any(|frame| frame[0].abs() > 0.0001)
+            );
+            assert!(
+                pcm[..note_frame * 2]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .all(|frame| frame[1] == 0.0)
+            );
+            assert!(
+                pcm[note_frame * 2..]
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .any(|frame| frame[1].abs() > 0.0001)
+            );
+            assert!(song_position.pattern_id.is_none());
+            let mut tail = vec![0.0_f32; (2 * rate as usize) * 2];
+            let end = engine.render(&mut tail, 2, controls, Instant::now());
+            assert_eq!(end.state, Transport::Stopped);
+            assert_eq!(end.song_tick, score.end);
+            assert!(tail[tail.len() - 100..].iter().all(|sample| *sample == 0.0));
+        }
+    }
+
+    #[test]
+    fn song_loop_restarts_a_drum_hit_at_an_uneven_tempo() {
+        use soundedithor_instruments::Drum;
+        use soundedithor_sequencer::{
+            Arrangement, ClipSource, Instrument, LoopRegion, Pattern, SongPattern,
+        };
+
+        let rate = 8_000;
+        let beat = 60 * u64::from(rate);
+        let controls = Controls {
+            mode: PlaybackMode::Song,
+            bpm: 137,
+            looping: true,
+            ..Default::default()
+        };
+        let mut song = Arrangement::default();
+        let track = song
+            .add_track(Instrument::Drums, "Drums".into(), 0)
+            .unwrap();
+        let id = PatternId(1);
+        song.insert(track, ClipSource::Drums(id), 0, 4 * PPQ)
+            .unwrap();
+        song.region = LoopRegion::between(3 * PPQ, 4 * PPQ);
+        let mut pattern = Pattern::empty(id);
+        pattern.lane_mut(Drum::ClosedHat).toggle(12);
+        let score = SongPlayback::compile(&song, |_, _| {
+            Some(SongPattern::Drums(Box::new(PatternPlayback {
+                pattern: pattern.clone(),
+                kit: Drum::ALL.map(Drum::defaults),
+            })))
+        });
+        let mut engine = Engine::new(rate);
+        engine.set_song(Arc::new(score));
+        engine.command(Transport::Playing);
+        let period = beat.div_ceil(u64::from(controls.bpm)) as usize;
+        let mut samples = vec![0.0_f32; period + 160];
+        let end = engine.render(&mut samples, 1, controls, Instant::now());
+        assert!(samples[..160].iter().any(|sample| sample.abs() > 0.0001));
+        assert!(
+            samples[period - 100..period]
+                .iter()
+                .all(|sample| sample.abs() < 0.0001)
+        );
+        assert!(samples[period..].iter().any(|sample| sample.abs() > 0.0001));
+        assert_eq!(end.state, Transport::Playing);
+        assert!((3 * PPQ..4 * PPQ).contains(&end.song_tick));
+    }
 
     #[test]
     fn piano_uses_note_velocity_and_shares_the_transport_clock() {

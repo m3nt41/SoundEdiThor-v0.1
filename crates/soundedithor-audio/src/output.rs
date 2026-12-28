@@ -8,9 +8,9 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{BufferSize, SampleFormat, StreamConfig, SupportedBufferSize, SupportedStreamConfig};
 use rtrb::{Consumer, Producer, RingBuffer};
 use soundedithor_instruments::{DrumHit, SynthEvent, SynthKind, SynthPatch};
-use soundedithor_sequencer::{PatternPlayback, PianoPlayback};
+use soundedithor_sequencer::{PatternPlayback, PianoPlayback, SongPlayback};
 
-use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, Snapshot, Transport};
+use crate::engine::{Controls, Engine, MAX_BPM, MIN_BPM, PlaybackMode, Snapshot, Transport};
 
 const COMMAND_CAPACITY: usize = 16;
 const SNAPSHOT_CAPACITY: usize = 32;
@@ -43,6 +43,8 @@ struct Session {
     commands: Producer<Command>,
     patterns: Producer<Option<PatternPlayback>>,
     scores: Producer<Option<PianoPlayback>>,
+    songs: Producer<Arc<SongPlayback>>,
+    retired_songs: Consumer<Arc<SongPlayback>>,
     snapshots: Consumer<Snapshot>,
     info: OutputInfo,
     health: Arc<Health>,
@@ -50,6 +52,7 @@ struct Session {
 
 enum Command {
     Transport(Transport),
+    Seek(u32),
     Preview(DrumHit),
     Synth(SynthEvent),
     Audition(SynthKind, SynthPatch, u8, u8),
@@ -62,6 +65,7 @@ enum Connection {
 }
 
 struct SharedControls {
+    song_mode: AtomicBool,
     bpm: AtomicU16,
     looping: AtomicBool,
     metronome: AtomicBool,
@@ -72,6 +76,7 @@ impl SharedControls {
     fn new() -> Self {
         let initial = Controls::default();
         Self {
+            song_mode: AtomicBool::new(initial.mode == PlaybackMode::Song),
             bpm: AtomicU16::new(initial.bpm),
             looping: AtomicBool::new(initial.looping),
             metronome: AtomicBool::new(initial.metronome),
@@ -81,6 +86,11 @@ impl SharedControls {
 
     fn load(&self) -> Controls {
         Controls {
+            mode: if self.song_mode.load(Relaxed) {
+                PlaybackMode::Song
+            } else {
+                PlaybackMode::Pattern
+            },
             bpm: self.bpm.load(Relaxed),
             looping: self.looping.load(Relaxed),
             metronome: self.metronome.load(Relaxed),
@@ -99,6 +109,8 @@ pub struct AudioOutput {
     pattern_dirty: bool,
     piano: Option<PianoPlayback>,
     piano_dirty: bool,
+    song: Option<Arc<SongPlayback>>,
+    song_dirty: bool,
 }
 
 impl AudioOutput {
@@ -125,6 +137,8 @@ impl AudioOutput {
             pattern_dirty: false,
             piano: None,
             piano_dirty: false,
+            song: None,
+            song_dirty: false,
         }
     }
 
@@ -136,9 +150,11 @@ impl AudioOutput {
             self.snapshot = Snapshot::default();
             self.pattern_dirty |= self.pattern.is_some();
             self.piano_dirty |= self.piano.is_some();
+            self.song_dirty |= self.song.is_some();
         }
         self.flush_pattern();
         self.flush_piano();
+        self.flush_song();
         if let Connection::Ready(session) = &mut self.connection {
             let mut peak = [0.0_f32; 2];
             let mut clipping = false;
@@ -170,10 +186,44 @@ impl AudioOutput {
     }
 
     pub fn transport(&mut self, state: Transport) -> bool {
-        if state == Transport::Playing && !(self.flush_pattern() & self.flush_piano()) {
+        if state == Transport::Playing
+            && !(self.flush_pattern() & self.flush_piano() & self.flush_song())
+        {
             return false;
         }
         self.send(Command::Transport(state))
+    }
+
+    pub fn seek(&mut self, tick: u32) -> bool {
+        self.send(Command::Seek(tick))
+    }
+
+    pub fn set_song(&mut self, song: &Arc<SongPlayback>) {
+        if self
+            .song
+            .as_ref()
+            .is_none_or(|previous| !Arc::ptr_eq(previous, song))
+        {
+            self.song = Some(Arc::clone(song));
+            self.song_dirty = true;
+        }
+        self.flush_song();
+    }
+
+    fn flush_song(&mut self) -> bool {
+        if let Connection::Ready(session) = &mut self.connection {
+            for _ in 0..PATTERN_CAPACITY {
+                if session.retired_songs.pop().is_err() {
+                    break;
+                }
+            }
+            if self.song_dirty
+                && let Some(song) = &self.song
+            {
+                self.song_dirty = session.songs.push(Arc::clone(song)).is_err();
+            }
+        }
+        !self.song_dirty
     }
 
     pub fn set_pattern(&mut self, pattern: Option<PatternPlayback>) {
@@ -238,6 +288,9 @@ impl AudioOutput {
     }
 
     pub fn set_controls(&self, controls: Controls) {
+        self.controls
+            .song_mode
+            .store(controls.mode == PlaybackMode::Song, Relaxed);
         self.controls
             .bpm
             .store(controls.bpm.clamp(MIN_BPM, MAX_BPM), Relaxed);
@@ -415,6 +468,8 @@ fn build(
     let (commands, mut incoming) = RingBuffer::new(COMMAND_CAPACITY);
     let (patterns, mut incoming_patterns) = RingBuffer::new(PATTERN_CAPACITY);
     let (scores, mut incoming_scores) = RingBuffer::new(PATTERN_CAPACITY);
+    let (songs, mut incoming_songs) = RingBuffer::new(PATTERN_CAPACITY);
+    let (mut retirement, retired_songs) = RingBuffer::new(PATTERN_CAPACITY);
     let (mut telemetry, snapshots) = RingBuffer::new(SNAPSHOT_CAPACITY);
     let health = Arc::new(Health::default());
     let callback_health = Arc::clone(&health);
@@ -436,10 +491,26 @@ fn build(
                 config,
                 move |data, _| {
                     let start = Instant::now();
+                    let controls = controls.load();
+                    engine.set_mode(controls.mode, controls.bpm);
+                    for _ in 0..PATTERN_CAPACITY {
+                        // This producer is the only writer, so the consumer can only add space.
+                        if retirement.slots() == 0 {
+                            break;
+                        }
+                        let Ok(song) = incoming_songs.pop() else {
+                            break;
+                        };
+                        if let Some(previous) = engine.set_song(song) {
+                            let returned = retirement.push(previous);
+                            debug_assert!(returned.is_ok());
+                        }
+                    }
                     for _ in 0..COMMAND_CAPACITY {
                         let Ok(command) = incoming.pop() else { break };
                         match command {
                             Command::Transport(state) => engine.command(state),
+                            Command::Seek(tick) => engine.seek(tick, controls.bpm),
                             Command::Preview(hit) => engine.preview(hit),
                             Command::Synth(event) => engine.synth_event(event),
                             Command::Audition(kind, patch, note, velocity) => {
@@ -470,7 +541,7 @@ fn build(
                     if let Some(piano) = latest_score {
                         engine.set_piano(piano);
                     }
-                    let mut snapshot = engine.render(data, channels, controls.load(), start);
+                    let mut snapshot = engine.render(data, channels, controls, start);
                     snapshot.xruns = callback_health.xruns.load(Relaxed);
                     let _ = telemetry.push(snapshot);
                 },
@@ -517,6 +588,8 @@ fn build(
             commands,
             patterns,
             scores,
+            songs,
+            retired_songs,
             snapshots,
             info,
             health,
@@ -597,7 +670,8 @@ mod tests {
         pattern.lane_mut(drum).toggle(0);
         let mut kit = Drum::ALL.map(Drum::defaults);
         kit[drum.index()].pan = -100.0;
-        output.set_pattern(Some(PatternPlayback { pattern, kit }));
+        let drum_playback = PatternPlayback { pattern, kit };
+        output.set_pattern(Some(drum_playback.clone()));
         wait_for(&mut output, |output| {
             output.snapshot().pattern_id == Some(id) && output.snapshot().peak == [0.0; 2]
         });
@@ -646,7 +720,9 @@ mod tests {
                 assert!(output.synth_event(SynthEvent::Off { kind, note }));
                 wait_for(&mut output, |output| output.snapshot().peak == [0.0; 2]);
             }
-            use soundedithor_sequencer::{PPQ, PianoPattern};
+            use soundedithor_sequencer::{
+                Arrangement, ClipSource, Instrument, LoopRegion, PPQ, PianoPattern, SongPattern,
+            };
             let kind = SynthKind::Astra;
             let PresetValue::Synth { mut patch, .. } = factory_presets(Some(kind))[0].value else {
                 panic!("expected a synth preset");
@@ -671,6 +747,57 @@ mod tests {
             wait_for(&mut output, |output| {
                 let snapshot = output.snapshot();
                 snapshot.state == Transport::Stopped && snapshot.peak == [0.0; 2]
+            });
+            let mut composition = Arrangement::default();
+            let drum_track = composition
+                .add_track(Instrument::Drums, "Drums".into(), 0)
+                .unwrap();
+            let synth_track = composition
+                .add_track(Instrument::Synth(kind), "Keys".into(), 3)
+                .unwrap();
+            composition
+                .insert(drum_track, ClipSource::Drums(id), PPQ, PPQ)
+                .unwrap();
+            composition
+                .insert(synth_track, ClipSource::Piano(id), PPQ, PPQ)
+                .unwrap();
+            composition.region = LoopRegion::between(PPQ, 2 * PPQ);
+            let song = Arc::new(SongPlayback::compile(&composition, |instrument, _| {
+                Some(match instrument {
+                    Instrument::Drums => SongPattern::Drums(Box::new(drum_playback.clone())),
+                    Instrument::Synth(_) => SongPattern::Piano(Box::new(score.clone())),
+                })
+            }));
+            output.set_song(&song);
+            output.set_controls(Controls {
+                mode: PlaybackMode::Song,
+                looping: true,
+                gain: 0.08,
+                ..Default::default()
+            });
+            assert!(output.seek(PPQ));
+            assert!(output.transport(Transport::Playing));
+            wait_for(&mut output, |output| {
+                let snapshot = output.snapshot();
+                snapshot.mode == PlaybackMode::Song
+                    && snapshot.state == Transport::Playing
+                    && snapshot.song_tick >= PPQ + PPQ / 4
+                    && snapshot.peak[1] > 0.0001
+            });
+            println!(
+                "Arrangement clip playback ({rate} Hz request): {:?}",
+                output.snapshot()
+            );
+            assert!(output.transport(Transport::Stopped));
+            output.set_controls(Controls {
+                gain: 0.08,
+                ..Default::default()
+            });
+            wait_for(&mut output, |output| {
+                let snapshot = output.snapshot();
+                snapshot.mode == PlaybackMode::Pattern
+                    && snapshot.state == Transport::Stopped
+                    && snapshot.peak == [0.0; 2]
             });
         }
     }

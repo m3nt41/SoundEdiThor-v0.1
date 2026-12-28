@@ -63,6 +63,10 @@ impl DrumRack {
         self.release(false);
     }
 
+    pub fn is_active(&self) -> bool {
+        self.active != 0
+    }
+
     fn release(&mut self, hats_only: bool) {
         for slot in &mut self.slots {
             if let Some(id) = slot.id

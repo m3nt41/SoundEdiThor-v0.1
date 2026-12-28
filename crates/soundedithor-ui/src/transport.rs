@@ -1,13 +1,15 @@
+use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::{
     self, Align, Button, Key, Modifiers, Rect, RichText, Stroke, Ui, UiBuilder, pos2, vec2,
 };
 use soundedithor_audio::{
-    AudioOutput, Controls, MAX_BPM, MIN_BPM, OutputSettings, OutputStatus, Snapshot, Transport,
+    AudioOutput, Controls, MAX_BPM, MIN_BPM, OutputSettings, OutputStatus, PlaybackMode, Snapshot,
+    Transport,
 };
 use soundedithor_instruments::{DrumHit, SynthEvent, SynthKind, SynthPatch};
-use soundedithor_sequencer::{PatternPlayback, PianoPlayback};
+use soundedithor_sequencer::{PatternPlayback, PianoPlayback, SongPlayback};
 
 use crate::{text, theme};
 
@@ -55,17 +57,25 @@ impl TransportPanel {
         self.test_tone
     }
 
+    pub fn seek_song(&mut self, tick: u32) {
+        if !self.test_tone && self.controls.mode == PlaybackMode::Song {
+            self.notice = (!self.output.seek(tick)).then_some(text::TRANSPORT_BUSY);
+        }
+    }
+
     pub fn show(
         &mut self,
         parent: &mut Ui,
         rect: Rect,
         pattern: PatternPlayback,
         piano: &PianoPlayback,
+        song: &Arc<SongPlayback>,
     ) {
         self.output.update();
         self.output
             .set_pattern((!self.test_tone).then_some(pattern));
         self.output.set_piano((!self.test_tone).then_some(piano));
+        self.output.set_song(song);
         let snapshot = self.output.snapshot();
         let ready = matches!(self.output.status(), OutputStatus::Ready(_));
         let playing = snapshot.state == Transport::Playing;
@@ -115,6 +125,8 @@ impl TransportPanel {
                     text::PLAY,
                     if self.test_tone {
                         text::PLAY_HINT
+                    } else if self.controls.mode == PlaybackMode::Song {
+                        text::PLAY_SONG_HINT
                     } else {
                         text::PLAY_PATTERN_HINT
                     },
@@ -143,9 +155,31 @@ impl TransportPanel {
             }
         });
         left.separator();
+        left.add_enabled_ui(!self.test_tone, |ui| {
+            egui::ComboBox::from_id_salt("playback-mode")
+                .width(48.0)
+                .selected_text(match self.controls.mode {
+                    PlaybackMode::Pattern => text::PATTERN,
+                    PlaybackMode::Song => text::SONG,
+                })
+                .show_ui(ui, |ui| {
+                    ui.selectable_value(
+                        &mut self.controls.mode,
+                        PlaybackMode::Pattern,
+                        text::PATTERN,
+                    );
+                    ui.selectable_value(&mut self.controls.mode, PlaybackMode::Song, text::SONG);
+                });
+        });
         if left
             .add(Button::new(text::LOOP).selected(self.controls.looping))
-            .on_hover_text(text::LOOP_HINT)
+            .on_hover_text(
+                if !self.test_tone && self.controls.mode == PlaybackMode::Song {
+                    text::SONG_LOOP_HINT
+                } else {
+                    text::LOOP_HINT
+                },
+            )
             .clicked()
         {
             self.controls.looping = !self.controls.looping;
@@ -165,8 +199,10 @@ impl TransportPanel {
         if details {
             left.label(RichText::new("4/4").monospace().color(theme::SECONDARY));
         }
-        left.separator();
-        clock(&mut left, snapshot, compact);
+        if rect.width() >= 580.0 {
+            left.separator();
+            clock(&mut left, snapshot, compact);
+        }
 
         let mut right = parent.new_child(
             UiBuilder::new()
@@ -198,7 +234,15 @@ impl TransportPanel {
                 )
                 .on_hover_text(text::LOAD_HINT);
         }
-        self.output.set_controls(self.controls);
+        let controls = if self.test_tone {
+            Controls {
+                mode: PlaybackMode::Pattern,
+                ..self.controls
+            }
+        } else {
+            self.controls
+        };
+        self.output.set_controls(controls);
     }
 
     fn command(&mut self, state: Transport) {

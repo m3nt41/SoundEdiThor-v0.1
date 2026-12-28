@@ -16,6 +16,13 @@ pub const ACCENT_MUTED: Color32 = Color32::from_rgb(0x51, 0x44, 0x5f);
 pub const METER_NORMAL: Color32 = Color32::from_rgb(0x69, 0xc5, 0x8a);
 pub const METER_WARNING: Color32 = Color32::from_rgb(0xd5, 0xb6, 0x5d);
 pub const METER_CLIPPING: Color32 = Color32::from_rgb(0xe4, 0x5c, 0x5c);
+pub const TRACK_COLORS: [Color32; 5] = [
+    Color32::from_rgb(0x85, 0x69, 0xa4),
+    Color32::from_rgb(0x58, 0x79, 0x94),
+    Color32::from_rgb(0x45, 0x87, 0x8a),
+    Color32::from_rgb(0x8c, 0x83, 0xa7),
+    Color32::from_rgb(0x68, 0x77, 0x82),
+];
 
 pub const TIGHT: f32 = 4.0;
 pub const GAP: f32 = 8.0;

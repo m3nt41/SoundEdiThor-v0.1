@@ -2,6 +2,12 @@
 
 ## 0.1.0 en desarrollo
 
+### Batch 08
+
+- Pistas de batería y sintetizador con clips editables, snap, zoom, desplazamiento y regiones de loop.
+- Modos Pattern y Song con reproducción sincronizada de patrones y clips.
+- Pestañas independientes para Sequencer y Piano Roll, con acceso directo al patrón desde un clip.
+
 ### Batch 07
 
 - Piano Roll de cuatro compases con teclado vertical, edición de notas y velocity, selección múltiple, copiar, pegar, duplicar y cuantizar.

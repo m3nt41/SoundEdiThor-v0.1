@@ -71,6 +71,14 @@ El reloj del patrón deriva los pasos del mismo acumulador que usa el transporte
 
 El patrón toca en una instancia preasignada de los sintetizadores, separada de las voces manuales. Otra instancia reproduce la escucha breve del teclado vertical y de las notas editadas. Cada una libera sus voces por su propio camino y las tres se mezclan en el maestro. El teclado del ordenador conserva el mecanismo de liberación al perder el foco.
 
+## Arrangement
+
+`Arrangement` usa IDs de pista y clip independientes de su orden. Un clip referencia un patrón de batería o de notas, con inicio y duración en ticks de 960 PPQ. La pista asigna el instrumento y acepta el tipo de patrón que puede tocar. Los clips de una pista ocupan intervalos sin solaparse. Mover, duplicar o ajustar la duración conserva las referencias de los otros clips.
+
+La UI prepara `SongPlayback` con las pistas en orden y una copia compilada de cada pareja de patrón e instrumento. Los clips repetidos comparten esa copia. El motor recibe la partitura en una cola acotada y devuelve las anteriores por una cola de retiro para liberarlas fuera del callback. Los cambios visuales de nombres y colores no reemplazan la partitura de audio.
+
+Las pistas de Song reutilizan los relojes de pasos y notas sobre posiciones locales a cada clip. Su avance, el cursor, el metrónomo y las regiones usan el mismo reloj por muestras del transporte. El motor prepara voces independientes para hasta 16 pistas y mezcla las salidas con la previsualización en el maestro. Pattern conserva los relojes del secuenciador y el piano roll de los patrones activos.
+
 ## Grafo musical previsto
 
 La UI edita un modelo de proyecto y envía cambios al motor mediante colas SPSC acotadas. La preparación de grafos, buffers de delay y representaciones de secuencias ocurre fuera del callback. Para cambiar el grafo, el callback recibe una instancia preparada en un límite de bloque y devuelve la anterior para su liberación fuera del hilo de audio. La capacidad de la cola de devolución se reserva antes de publicar cada recambio. El productor gestiona la saturación de colas y conserva una ruta para cancelar voces activas.

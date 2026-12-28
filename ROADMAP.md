@@ -12,7 +12,7 @@ El orden permite verificar una aplicación compilable al cerrar cada batch. [PRO
 | 05 · Step Sequencer · Completado | 04 | Patrones de 16, 32 y 64 pasos con velocity, swing, mute, solo, copiar, pegar, duplicar y eliminar. Reproducción comprobada con el reloj de audio y la salida WASAPI. |
 | 06 · Sintetizadores y presets · Completado | 03, 05 | Sub Core 808 con legato y glide, Astra, Graphite, 30 presets de fábrica y presets de usuario editables y persistentes. |
 | 07 · Piano Roll · Completado | 06 | Crear y transformar notas con snap, zoom y velocity, editar selección múltiple y previsualizar con teclado. Verificadas la liberación de notas al perder el foco y la reproducción sincronizada con Kinetik. |
-| 08 · Arrangement | 05, 07 | Empezar con una revisión de diseño y navegación. Dar acceso independiente a Step Sequencer y Piano Roll. Añadir pistas y clips editables, patrón y canción, scroll, zoom, snap y regiones de loop. Verificar sincronía y operaciones sobre IDs estables. |
+| 08 · Arrangement · Completado | 05, 07 | Revisión de diseño y navegación. Acceso independiente a Step Sequencer y Piano Roll. Pistas y clips editables, patrón y canción, scroll, zoom, snap y regiones de loop. Verificadas la sincronía y las operaciones sobre IDs estables. |
 | 09 · Mixer | 08 | Canales por pista y maestro, fader en dB, pan, mute, solo, nivel estéreo y clipping reales. Validar con múltiples pistas. |
 | 10 · Efectos | 03, 09 | Delay, reverb, chorus, saturación, filtro y limitador nativos. Editar el orden y bypass. Verificar medidores, forma de onda y FFT fuera del callback. |
 | 11 · Persistencia | 08, 10 | Nuevo, abrir y guardar `.sedth`, recientes, historial y recuperación. Probar round trip y recuperación segura después de una escritura interrumpida. |

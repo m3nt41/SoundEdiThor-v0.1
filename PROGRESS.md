@@ -1,5 +1,20 @@
 # Estado del desarrollo
 
+## Batch 08 · Arrangement verificado
+
+- El **Arrangement** admite hasta 16 pistas con instrumento, nombre y color, y clips de batería y notas. Los clips se pueden colocar, mover, duplicar, redimensionar, editar y borrar. La línea de tiempo admite snap, zoom, desplazamiento y regiones de loop.
+- **Sequencer** y **Piano Roll** tienen accesos fijos. El Browser cambia el sonido seleccionado sin cambiar la vista de edición. Abrir un clip selecciona su patrón y el editor correspondiente.
+- En **Pattern** suenan los patrones activos de los dos editores. En **Song** se reproducen los clips de la línea de tiempo con el instrumento de cada pista. El arreglo y los patrones se conservan durante la sesión.
+
+| Comprobación | Resultado |
+| --- | --- |
+| Formato, `cargo check`, Clippy con `-D warnings` y compilación de Windows | Correctos. El ejecutable muestra `SoundEdiThor 0.1.0`. |
+| `cargo test --workspace --locked --offline --jobs 1` | 55 pruebas sin hardware. Cubren IDs al reordenar, compatibilidad de pistas, referencias de clips, arrastre y redimensionado, navegación independiente, sincronía por muestras y repetición de una región a tempo fraccionario por muestra. |
+| `cargo test --workspace --locked --offline --jobs 1 device_smoke -- --ignored --nocapture` | Realtek/WASAPI reprodujo clips de batería y sintetizador en Song a 44,1 y 48 kHz, con cero interrupciones reportadas y sin clipping en las lecturas de esa prueba. |
+| Ventana nativa | A 1366 × 768 se colocaron dos clips, se cambió el sonido en el Browser con el Piano Roll abierto y se abrió el clip melódico desde el arreglo. A 970 × 720 y escala del 150 % se verificaron las pestañas fijas y la expansión del editor. Las ventanas de prueba se cerraron. |
+
+La [guía del Arrangement](README.md#organizar-patrones-en-el-arrangement) describe cómo montar un ritmo y una melodía, probar el cambio de modo y repetir una región.
+
 ## Batch 07 · Piano Roll verificado
 
 - Patrón melódico de cuatro compases con hasta 256 notas, editadas con una resolución de 960 ticks por negra. El editor incluye teclado vertical, selección múltiple, operaciones de notas, velocity, snap y zoom por eje.

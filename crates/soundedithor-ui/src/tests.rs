@@ -31,22 +31,53 @@ fn key(ctx: &Context, workspace: &mut Workspace, key: Key, modifiers: Modifiers)
     }
 }
 
-#[test]
-fn workspace_shortcuts_preserve_collapsed_docks_through_editor_focus() {
-    let ctx = Context::default();
-    let mut workspace = Workspace {
+fn workspace() -> Workspace {
+    Workspace {
         layout: LayoutPreferences::default(),
         version: "0.1.0",
         transport: None,
         drums: drums::DrumPanel::default(),
         sequencer: sequencer::SequencerPanel::default(),
+        arrangement: arrangement::ArrangementPanel::default(),
+        editor_tab: EditorTab::Sequencer,
         show_pads: false,
         instrument: None,
         presets: presets::Presets::default(),
         synth: synth::SynthPanel::new(&presets::Presets::default()),
         piano: piano::PianoRoll::default(),
         show_piano: true,
-    };
+    }
+}
+
+#[test]
+fn choosing_sounds_keeps_the_active_editor_and_opening_a_clip_changes_it() {
+    use soundedithor_sequencer::PatternId;
+
+    let mut workspace = workspace();
+    workspace.set_editor(EditorTab::PianoRoll);
+    workspace.select_sound(None);
+    assert_eq!(workspace.editor_tab, EditorTab::PianoRoll);
+    workspace.select_sound(Some(SynthKind::Bass));
+    assert_eq!(workspace.editor_tab, EditorTab::PianoRoll);
+    assert_eq!(workspace.piano.instrument(), SynthKind::Bass);
+
+    workspace.open_clip(Instrument::Drums, ClipSource::Drums(PatternId(1)));
+    assert_eq!(workspace.editor_tab, EditorTab::Sequencer);
+    assert_eq!(workspace.instrument, None);
+    workspace.select_sound(Some(SynthKind::Graphite));
+    assert_eq!(workspace.editor_tab, EditorTab::Sequencer);
+    workspace.open_clip(
+        Instrument::Synth(SynthKind::Astra),
+        ClipSource::Piano(PatternId(1)),
+    );
+    assert_eq!(workspace.editor_tab, EditorTab::PianoRoll);
+    assert_eq!(workspace.piano.instrument(), SynthKind::Astra);
+}
+
+#[test]
+fn workspace_shortcuts_preserve_collapsed_docks_through_editor_focus() {
+    let ctx = Context::default();
+    let mut workspace = workspace();
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
     key(&ctx, &mut workspace, Key::Num3, Modifiers::CTRL);
     assert!(!workspace.layout.inspector_visible);
@@ -60,19 +91,7 @@ fn workspace_shortcuts_preserve_collapsed_docks_through_editor_focus() {
 #[test]
 fn divider_resizes_with_pointer_and_focused_arrow_keys() {
     let ctx = Context::default();
-    let mut workspace = Workspace {
-        layout: LayoutPreferences::default(),
-        version: "0.1.0",
-        transport: None,
-        drums: drums::DrumPanel::default(),
-        sequencer: sequencer::SequencerPanel::default(),
-        show_pads: false,
-        instrument: None,
-        presets: presets::Presets::default(),
-        synth: synth::SynthPanel::new(&presets::Presets::default()),
-        piano: piano::PianoRoll::default(),
-        show_piano: true,
-    };
+    let mut workspace = workspace();
     let id = Id::unique(text::RESIZE_BROWSER);
     frame(&ctx, &mut workspace, Modifiers::NONE, vec![]);
     let start = ctx.read_response(id).unwrap().rect.center();

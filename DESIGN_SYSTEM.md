@@ -50,8 +50,9 @@ El Piano Roll alinea el teclado vertical con las filas y mantiene la regla de co
 
 ## Navegación entre editores
 
-Estas reglas guían la revisión de diseño al inicio del Batch 08. La referencia de FL Studio se usa para estudiar la ubicación del arreglo y el acceso a los editores. El tema, la tipografía y los componentes siguen el sistema visual de SoundEdiThor.
+La revisión inicial del Batch 08 tomó del flujo de FL Studio la línea de tiempo como zona de composición y la apertura del editor desde un clip. SoundEdiThor conserva sus paneles y presenta una asignación de instrumento por pista. El tema, la tipografía y los componentes siguen su sistema visual. [Playlist en el manual de Image-Line](https://www.image-line.com/fl-studio-learning/fl-studio-online-manual/html/playlist.htm)
 
-- **Step Sequencer** y **Piano Roll** tienen accesos propios en el panel de edición, disponibles sin elegir un sonido en el **Browser**. Si falta un patrón para editar, el estado vacío explica cómo empezar.
+- **Sequencer** y **Piano Roll** tienen pestañas fijas en el panel inferior. **Pads** y **Keys** son vistas del instrumento dentro de esas pestañas. En ventanas estrechas, **More** reúne los controles de la pestaña activa.
 - El **Browser** permite elegir sonidos y el **Inspector** muestra los parámetros de la selección. Cambiar de sonido mantiene visible el editor activo.
-- El **Arrangement** presenta las pistas y los clips en la línea de tiempo. Al abrir un clip, se activa el editor que puede editar su contenido.
+- El **Arrangement** mantiene los nombres de pista y la regla a la vista durante el desplazamiento. Cada clip lleva el nombre de su patrón y toma el color de la pista. Al abrir un clip, se selecciona su patrón en el editor correspondiente.
+- El modo **Pattern** permite trabajar con los patrones activos. El modo **Song** usa los clips de la línea de tiempo. El transporte muestra el modo elegido y el arreglo dibuja el cursor y la región de loop.

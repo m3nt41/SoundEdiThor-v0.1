@@ -153,33 +153,6 @@ pub fn panel(
     )
 }
 
-pub fn empty(ui: &mut Ui, rect: Rect, icon: PanelIcon, message: &str) {
-    let mut body = ui.new_child(UiBuilder::new().max_rect(rect.shrink(theme::GAP)));
-    body.set_clip_rect(body.clip_rect().intersect(rect));
-    body.with_layout(egui::Layout::top_down(Align::Center), |ui| {
-        let show_icon = rect.height() >= 76.0;
-        let vertical_offset = if show_icon { 32.0 } else { 14.0 };
-        ui.add_space((rect.height() * 0.5 - vertical_offset).max(0.0));
-        if show_icon {
-            let (icon_rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-            ui.painter()
-                .rect_filled(icon_rect, theme::CORNER, theme::ELEVATED);
-            ui.painter().rect_stroke(
-                icon_rect,
-                theme::CORNER,
-                Stroke::new(theme::LINE, theme::BORDER),
-                StrokeKind::Inside,
-            );
-            icon.paint(ui.painter(), icon_rect.center(), theme::SECONDARY);
-        }
-        ui.label(
-            RichText::new(message)
-                .size(theme::SMALL_TEXT)
-                .color(theme::SECONDARY),
-        );
-    });
-}
-
 pub fn divider(
     ui: &mut Ui,
     dock: DockRect,
@@ -255,18 +228,6 @@ pub fn divider(
     response
         .on_hover_cursor(cursor)
         .on_hover_text(text::RESIZE_HINT);
-}
-
-pub fn arrangement_grid(painter: &Painter, rect: Rect) {
-    let painter = painter.with_clip_rect(rect);
-    painter.rect_filled(rect, 0, theme::BACKGROUND);
-    let grid = Stroke::new(theme::LINE, theme::GRID);
-    for x in (36..rect.width() as i32).step_by(36) {
-        painter.vline(rect.left() + x as f32, rect.y_range(), grid);
-    }
-    for y in (28..rect.height() as i32).step_by(28) {
-        painter.hline(rect.x_range(), rect.top() + y as f32, grid);
-    }
 }
 
 pub fn library_relief(painter: &Painter, rect: Rect) {

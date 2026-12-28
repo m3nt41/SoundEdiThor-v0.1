@@ -1,7 +1,9 @@
 use eframe::egui::{self, Button, RichText, Stroke, Ui, vec2};
 use soundedithor_audio::Snapshot;
 use soundedithor_instruments::{Drum, DrumParams};
-use soundedithor_sequencer::{Lane, MAX_SWING, Pattern, PatternId, PatternLength, PatternPlayback};
+use soundedithor_sequencer::{
+    Arrangement, ClipSource, Lane, MAX_SWING, Pattern, PatternId, PatternLength, PatternPlayback,
+};
 
 use crate::{drums::DrumPanel, text, theme};
 
@@ -48,6 +50,23 @@ impl Default for SequencerPanel {
 }
 
 impl SequencerPanel {
+    pub fn patterns(&self) -> &[Pattern] {
+        &self.patterns
+    }
+
+    pub fn active_pattern(&self) -> &Pattern {
+        &self.patterns[self.selected]
+    }
+
+    pub fn select_pattern(&mut self, id: PatternId) -> bool {
+        if let Some(index) = self.patterns.iter().position(|pattern| pattern.id == id) {
+            self.selected = index;
+            true
+        } else {
+            false
+        }
+    }
+
     pub fn playback(&self, kit: [DrumParams; Drum::ALL.len()]) -> PatternPlayback {
         PatternPlayback {
             pattern: self.patterns[self.selected].clone(),
@@ -111,7 +130,7 @@ impl SequencerPanel {
         }
     }
 
-    pub fn toolbar(&mut self, ui: &mut Ui) {
+    pub fn toolbar(&mut self, ui: &mut Ui, arrangement: &Arrangement) {
         egui::ComboBox::from_id_salt("pattern-selector")
             .selected_text(pattern_name(self.patterns[self.selected].id))
             .show_ui(ui, |ui| {
@@ -160,7 +179,12 @@ impl SequencerPanel {
                 self.undo_clear();
                 ui.close();
             }
-            if ui.button(text::DELETE_PATTERN).clicked() {
+            let referenced = arrangement.uses(ClipSource::Drums(self.active_pattern().id));
+            if ui
+                .add_enabled(!referenced, Button::new(text::DELETE_PATTERN))
+                .on_disabled_hover_text(text::PATTERN_IN_ARRANGEMENT)
+                .clicked()
+            {
                 self.delete();
                 ui.close();
             }
@@ -178,13 +202,15 @@ impl SequencerPanel {
                     );
                 }
             });
-        ui.label(text::SWING);
-        ui.add(
-            egui::DragValue::new(&mut pattern.swing)
-                .range(0..=MAX_SWING)
-                .suffix("%"),
-        )
-        .on_hover_text(text::SWING_HINT);
+        ui.horizontal(|ui| {
+            ui.label(text::SWING);
+            ui.add(
+                egui::DragValue::new(&mut pattern.swing)
+                    .range(0..=MAX_SWING)
+                    .suffix("%"),
+            )
+            .on_hover_text(text::SWING_HINT);
+        });
     }
 
     pub fn grid(
@@ -286,7 +312,7 @@ impl SequencerPanel {
     }
 }
 
-fn pattern_name(id: PatternId) -> String {
+pub(crate) fn pattern_name(id: PatternId) -> String {
     if id == PatternId(1) {
         text::STARTER_PATTERN.to_owned()
     } else {

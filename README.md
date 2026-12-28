@@ -1,6 +1,6 @@
 # SoundEdiThor
 
-Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. Puedes crear ritmos con **Kinetik Drums** y editar una melodía con el **Piano Roll** de los sintetizadores nativos.
+Estación de trabajo de audio de escritorio para Windows, escrita en Rust y centrada en la síntesis procedural. La versión de desarrollo es **0.1.0**. Puedes crear ritmos y melodías, y combinarlos en el **Arrangement**.
 
 ## Compilar y ejecutar en Windows
 
@@ -17,7 +17,7 @@ Para consultar la versión desde la consola, ejecuta `cargo run --locked -p soun
 
 ## Crear un patrón de batería
 
-1. **Starter beat** es un ritmo de ejemplo editable. Pulsa **Play** para escucharlo con **Test tone** desactivado en **Audio**. En **Sequencer**, el clic izquierdo alterna una celda, el clic derecho borra el paso y `Shift` + clic abre el control **Velocity**.
+1. Abre **Sequencer** en el editor inferior. **Starter beat** es un ritmo de ejemplo editable. Selecciona **Pattern** y pulsa **Play** para escucharlo con **Test tone** desactivado en **Audio**. El clic izquierdo alterna una celda, el clic derecho borra el paso y `Shift` + clic abre el control **Velocity**.
 2. Elige **16**, **32** o **64 steps**. Cada grupo de cuatro pasos representa un pulso. **Swing** retrasa los pasos alternos. **M** silencia el canal y **S** activa solo. Los cambios de canal se aplican a los golpes siguientes.
 3. En **Manage**, elige **New blank pattern** para empezar de cero o **New from starter beat** para abrir otra copia del ritmo de ejemplo. **Clear all steps** vacía el patrón actual, incluidos los pasos ocultos. **Undo clear steps** permite recuperar el contenido previo antes de editar el patrón. El mismo menú permite duplicar, copiar, pegar y eliminar patrones.
 
@@ -25,7 +25,7 @@ La marca violeta sobre la primera fila indica el paso actual. El relleno violeta
 
 ## Tocar Kinetik Drums
 
-1. Elige **Kinetik Drums** en **Browser**. Haz clic en los pads o usa las teclas `1` a `0`. Puedes tocarlos con el transporte detenido. Si estás editando un valor, termina la edición o haz clic en un pad para volver al teclado de la batería.
+1. Abre **Sequencer** y activa **Pads**. Elige **Kinetik Drums** en el **Browser** para ver sus parámetros. Haz clic en los pads o usa las teclas `1` a `0`. Puedes tocarlos con el transporte detenido. Si estás editando un valor, termina la edición o haz clic en un pad para volver al teclado de la batería.
 2. Ajusta **Velocity** en el editor y los ocho parámetros del pad seleccionado en **Inspector**. Los cambios se aplican al siguiente golpe. **Reset pad** restaura los ajustes originales del pad.
 3. Pulsa `7` para el hi-hat abierto e inmediatamente `6` para el cerrado. El cerrado corta la cola del abierto con un fundido breve. Prueba también `1`, `2` y `3` para comparar los tres bombos y `9` y `0` para oír el tom y la percusión metálica.
 
@@ -33,7 +33,7 @@ En una ventana pequeña puedes ampliar el editor con **Expand editor** o desplaz
 
 ## Tocar sintetizadores y guardar presets
 
-1. En **Browser**, elige **Sub Core 808**, **Astra Synth** o **Graphite Atmos**. Abre **Keys** para tocar con el ratón. Las teclas `A W S E D F T G Y H U J K` funcionan en **Keys** y **Piano Roll**. **Octave** cambia el registro del teclado del ordenador. Puedes tocar con el transporte detenido o sobre un patrón en marcha.
+1. Abre **Piano Roll** y elige **Sub Core 808**, **Astra Synth** o **Graphite Atmos** en el **Browser** o en **Controls**. Activa **Keys** para tocar con el ratón. Las teclas `A W S E D F T G Y H U J K` funcionan en ambas vistas. **Octave** cambia el registro del teclado del ordenador. Puedes tocar con el transporte detenido o sobre un patrón en marcha.
 2. Para escuchar el glide monofónico, elige **Gliding Sub**, mantén `A`, pulsa `G` y suelta `G` antes de soltar `A`. El tono debe deslizarse a la segunda nota y luego volver a la primera mientras siga pulsada. En **Astra Synth** y **Graphite Atmos**, prueba `A`, `D` y `G` a la vez.
 3. Cambia el preset desde el editor y ajusta sus parámetros en **Inspector**. Vuelve a tocar para oír los cambios. El bajo conserva el timbre de la voz que está sosteniendo durante un enlace legato. Para los kits de Kinetik, el selector de presets está en **Inspector**.
 4. En **Preset actions**, **Save as user preset** guarda tus ajustes, **Duplicate preset** copia el preset seleccionado y **Restore preset** vuelve a sus parámetros guardados. Para un preset de usuario, **Save changes** actualiza los valores y **Rename preset** permite cambiar el nombre. Los presets de usuario vuelven a aparecer al abrir la aplicación.
@@ -42,15 +42,24 @@ En una ventana pequeña puedes ampliar el editor con **Expand editor** o desplaz
 
 1. Elige **Astra Synth** en **Browser** y abre **Piano Roll**. Haz clic en el teclado vertical para escuchar notas. Haz clic en una celda vacía para añadir una nota y clic derecho para borrarla. Arrastra desde el cuerpo para moverla o desde el borde derecho para cambiar su duración.
 2. Usa `Shift` + clic o arrastra un marco desde un espacio vacío para seleccionar varias notas. Ajusta **Velocity** para cambiar la intensidad de la selección. El menú **Notes** permite copiar, pegar, duplicar, cuantizar los inicios y borrar. Para pegar en otra posición, haz clic en la regla superior y luego usa `Ctrl+V`.
-3. Ajusta **Snap** entre negra y semifusa, o elige **Off** para editar libremente. **Time** y **Pitch** controlan los dos ejes del zoom. Usa la rueda para desplazarte verticalmente o `Shift` + rueda para hacerlo horizontalmente. En una ventana estrecha, abre **Controls** o amplía la vista con **Expand editor**.
-4. Pulsa **Play** con **Test tone** desactivado. La melodía de cuatro compases se repite con Kinetik Drums. Cambia los BPM o alterna **Pause** y **Play** para comprobar la sincronía. Mantén una tecla de nota y cambia el foco a otra ventana para comprobar que se suelta la nota de previsualización.
+3. Ajusta **Snap** entre negra y semifusa, o elige **Off** para editar libremente. **Time** y **Pitch** controlan los dos ejes del zoom. Usa la rueda para desplazarte verticalmente o `Shift` + rueda para hacerlo horizontalmente. En una ventana estrecha, abre **More** o amplía la vista con **Expand editor**.
+4. Selecciona **Pattern** y pulsa **Play** con **Test tone** desactivado. La melodía de cuatro compases se repite con Kinetik Drums. Cambia los BPM o alterna **Pause** y **Play** para comprobar la sincronía. Mantén una tecla de nota y cambia el foco a otra ventana para comprobar que se suelta la nota de previsualización.
 
-La sesión tiene un patrón melódico de hasta 256 notas. Al escoger otro sintetizador, la misma melodía usa su preset. Volver a Kinetik Drums deja la melodía sincronizada. El guardado del proyecto y la grabación desde el teclado están previstos en los batches 11 y 12.
+El selector **Melody** permite crear y elegir patrones de hasta 256 notas durante la sesión. En modo **Pattern**, escoger otro sintetizador aplica su preset a la melodía seleccionada. En **Song**, cada pista usa el instrumento que tiene asignado.
+
+## Organizar patrones en el Arrangement
+
+1. En **Arrangement → Add track**, crea una pista **Kinetik Drums** y otra **Astra Synth**. Cada pista indica su instrumento al pasar el ratón por el nombre. El menú **Track** permite renombrarla, cambiar su instrumento o color, moverla arriba o abajo y eliminarla con sus clips.
+2. Selecciona un ritmo en **Sequencer** y una melodía en **Piano Roll**. Haz clic en un espacio vacío de cada pista para colocar el patrón seleccionado del tipo correspondiente. Haz doble clic sobre un clip para editar su patrón. El menú **Clip** permite duplicar, borrar o definir su región de loop. Arrastra desde el cuerpo para mover el clip o desde el borde derecho para ajustar cuánto dura. Al alargarlo, el patrón repite hasta el final del clip.
+3. Abre **Timeline** para ajustar **Snap** y el zoom temporal. Usa la rueda o las barras de desplazamiento para navegar. Haz clic en la regla para situar el cursor en modo **Song**. Mantén `Shift` y arrastra sobre la regla para marcar una región.
+4. Selecciona **Song** y pulsa **Play**. La reproducción sigue las posiciones de los clips y se detiene al llegar al último. Activa **Loop** para repetir la región marcada. Vuelve a **Pattern** para escuchar los patrones activos de los dos editores.
+
+El arreglo se conserva durante la sesión. Esta versión admite 16 pistas activas y clips de patrones de batería y notas. El guardado de proyectos y la grabación desde el teclado están previstos en los batches 11 y 12.
 
 ## Reproducir el tono de prueba
 
 - Activa **Test tone** en **Audio** y pulsa **Play** o `Space` para escuchar el tono de diagnóstico de 220 Hz. Desactívalo para volver a escuchar el patrón. **Pause** conserva la posición y **Stop** regresa al primer compás. El medidor muestra el pico y RMS de la salida. El control **Master** ajusta el nivel.
-- **Click** activa el metrónomo. Puedes editar **BPM** y activar **Loop** para repetir los primeros cuatro compases de 4/4.
+- **Click** activa el metrónomo. Puedes editar **BPM** y activar **Loop** para repetir cuatro compases en **Pattern** o la región marcada en **Song**.
 - **Audio** muestra el dispositivo predeterminado de Windows, la frecuencia, el formato y los datos de búfer disponibles. Permite solicitar 44,1 o 48 kHz y un tamaño de búfer. Si el dispositivo rechaza la solicitud, se usa su configuración compatible y el menú muestra el ajuste aplicado. **Reconnect audio** abre de nuevo la salida y deja el transporte detenido.
 
 ## Distribución de paneles

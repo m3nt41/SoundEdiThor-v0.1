@@ -182,6 +182,10 @@ impl SynthRack {
         }
     }
 
+    pub fn is_active(&self) -> bool {
+        self.active != 0
+    }
+
     pub fn tick(&mut self) -> [f32; 2] {
         let mut output = [0.0; 2];
         let mut active = self.active;

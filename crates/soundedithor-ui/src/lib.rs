@@ -1,3 +1,4 @@
+mod arrangement;
 mod drums;
 mod layout;
 mod piano;
@@ -14,6 +15,7 @@ use eframe::egui::{
 };
 use layout::{Dock, LayoutPreferences, SCALES, WorkspaceRects};
 use soundedithor_instruments::{PresetValue, SynthKind};
+use soundedithor_sequencer::{ClipSource, Instrument};
 use widgets::{PanelIcon, panel};
 
 pub use text::PRODUCT;
@@ -36,12 +38,20 @@ const PANELS: [(Dock, &str, Key, &str); 3] = [
 const FOCUS_EDITOR: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::CTRL.plus(Modifiers::SHIFT), Key::E);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum EditorTab {
+    Sequencer,
+    PianoRoll,
+}
+
 pub struct Workspace {
     layout: LayoutPreferences,
     version: &'static str,
     transport: Option<transport::TransportPanel>,
     drums: drums::DrumPanel,
     sequencer: sequencer::SequencerPanel,
+    arrangement: arrangement::ArrangementPanel,
+    editor_tab: EditorTab,
     show_pads: bool,
     instrument: Option<SynthKind>,
     presets: presets::Presets,
@@ -63,6 +73,8 @@ impl Workspace {
             transport: Some(transport::TransportPanel::new()),
             drums: drums::DrumPanel::default(),
             sequencer: sequencer::SequencerPanel::default(),
+            arrangement: arrangement::ArrangementPanel::default(),
+            editor_tab: EditorTab::Sequencer,
             show_pads: false,
             instrument: None,
             presets,
@@ -166,7 +178,7 @@ impl Workspace {
         let body = panel(
             ui,
             rect,
-            self.instrument.map_or(text::KINETIK_DRUMS, SynthKind::name),
+            text::EDITOR,
             PanelIcon::Editor,
             self.layout.editor_focused,
             |ui| {
@@ -186,37 +198,56 @@ impl Workspace {
             },
         );
         let mut editor = drums::panel_content(ui, body, "instrument-editor");
-        let compact = editor.available_width() < 490.0;
-        if let Some(kind) = self.instrument {
-            if compact {
-                editor.set_max_height(editor.available_height() + theme::GAP);
-            }
-            editor.horizontal_wrapped(|ui| {
-                for (show, label) in [(true, text::PIANO_ROLL), (false, text::SYNTH_KEYS)] {
-                    let tab = ui.selectable_label(self.show_piano == show, label);
-                    if tab.clicked() {
-                        self.show_piano = show;
-                        if tab.interact_pointer_pos().is_some() {
-                            tab.surrender_focus();
-                        }
+        let compact = editor.available_width() < 560.0;
+        let inline_steps = editor.available_width() >= 620.0;
+        if compact {
+            editor.set_max_height(editor.available_height() + theme::GAP);
+        }
+        editor.horizontal_wrapped(|ui| {
+            for (target, label) in [
+                (EditorTab::Sequencer, text::STEP_SEQUENCER),
+                (EditorTab::PianoRoll, text::PIANO_ROLL),
+            ] {
+                let tab = ui.selectable_label(self.editor_tab == target, label);
+                if tab.clicked() {
+                    self.set_editor(target);
+                    if tab.interact_pointer_pos().is_some() {
+                        tab.surrender_focus();
                     }
                 }
+            }
+            if compact {
+                ui.menu_button(text::EDITOR_MORE, |ui| {
+                    self.editor_tools(ui);
+                    ui.separator();
+                    self.editor_settings(ui, true);
+                    if self.editor_tab == EditorTab::PianoRoll && self.show_piano {
+                        ui.menu_button(text::NOTE_CONTROLS, |ui| {
+                            self.piano
+                                .toolbar(ui, &mut self.synth, self.piano.instrument());
+                        });
+                    }
+                });
+            } else {
                 ui.separator();
-                if compact {
-                    ui.menu_button(text::PIANO_CONTROLS, |ui| {
-                        self.synth_presets(ui, kind);
-                        if self.show_piano {
-                            ui.separator();
-                            self.piano.toolbar(ui, &mut self.synth, kind);
-                        }
-                    });
-                } else {
-                    self.synth_presets(ui, kind);
+                self.editor_tools(ui);
+                if self.editor_tab == EditorTab::PianoRoll {
+                    ui.menu_button(text::PIANO_CONTROLS, |ui| self.editor_settings(ui, false));
+                    if self.show_piano {
+                        self.piano.pattern_picker(ui);
+                    }
+                } else if inline_steps && !self.show_pads {
+                    self.sequencer.toolbar(ui, &self.arrangement.model);
                 }
-            });
+            }
+        });
+        if self.editor_tab == EditorTab::PianoRoll {
+            let kind = self.piano.instrument();
             if self.show_piano {
                 if !compact {
-                    editor.horizontal_wrapped(|ui| self.piano.toolbar(ui, &mut self.synth, kind));
+                    editor.horizontal_wrapped(|ui| {
+                        self.piano.toolbar(ui, &mut self.synth, kind);
+                    });
                 }
                 self.piano
                     .show(&mut editor, &self.synth, kind, self.transport.as_mut());
@@ -224,30 +255,19 @@ impl Workspace {
                 egui::ScrollArea::vertical()
                     .id_salt("synth-keys")
                     .show(&mut editor, |ui| {
-                        self.synth.keys(ui, kind, self.transport.as_mut())
+                        self.synth.keys(ui, kind, self.transport.as_mut());
                     });
             }
-            return;
-        }
-        editor.horizontal_wrapped(|ui| {
-            ui.selectable_value(&mut self.show_pads, false, text::STEP_SEQUENCER);
-            ui.selectable_value(&mut self.show_pads, true, text::DRUM_PADS);
-            if !self.show_pads {
-                ui.separator();
-                if compact {
-                    ui.menu_button(text::PATTERN, |ui| self.sequencer.toolbar(ui));
-                } else {
-                    self.sequencer.toolbar(ui);
-                }
-            }
-        });
-        if self.show_pads {
+        } else if self.show_pads {
             let remaining = editor
                 .available_rect_before_wrap()
                 .expand(theme::PAD)
                 .intersect(body);
             self.drums.pads(ui, remaining, self.transport.as_mut());
         } else {
+            if !compact && !inline_steps {
+                editor.horizontal_wrapped(|ui| self.sequencer.toolbar(ui, &self.arrangement.model));
+            }
             let snapshot = self
                 .transport
                 .as_ref()
@@ -259,6 +279,80 @@ impl Workspace {
             self.sequencer
                 .grid(&mut editor, &mut self.drums, snapshot, test_tone);
         }
+    }
+
+    fn set_editor(&mut self, tab: EditorTab) {
+        self.editor_tab = tab;
+        match tab {
+            EditorTab::Sequencer => self.show_pads = false,
+            EditorTab::PianoRoll => self.show_piano = true,
+        }
+    }
+
+    fn editor_tools(&mut self, ui: &mut Ui) {
+        let (toggle, label, active) = match self.editor_tab {
+            EditorTab::Sequencer => (self.show_pads, text::DRUM_PADS, self.show_pads),
+            EditorTab::PianoRoll => (self.show_piano, text::SYNTH_KEYS, !self.show_piano),
+        };
+        let button = ui.selectable_label(active, label);
+        if button.clicked() {
+            match self.editor_tab {
+                EditorTab::Sequencer => self.show_pads = !toggle,
+                EditorTab::PianoRoll => self.show_piano = !toggle,
+            }
+            if button.interact_pointer_pos().is_some() {
+                button.surrender_focus();
+            }
+        }
+    }
+
+    fn editor_settings(&mut self, ui: &mut Ui, compact: bool) {
+        if self.editor_tab == EditorTab::Sequencer {
+            if !self.show_pads {
+                self.sequencer.toolbar(ui, &self.arrangement.model);
+            }
+            return;
+        }
+        let current = self.piano.instrument();
+        let mut kind = current;
+        egui::ComboBox::from_id_salt("piano-instrument")
+            .selected_text(kind.name())
+            .show_ui(ui, |ui| {
+                for choice in SynthKind::ALL {
+                    ui.selectable_value(&mut kind, choice, choice.name());
+                }
+            })
+            .response
+            .on_hover_text(text::SYNTH_INSTRUMENT);
+        if current != kind {
+            self.select_sound(Some(kind));
+        }
+        self.synth_presets(ui, kind);
+        if compact && self.show_piano {
+            self.piano.pattern_picker(ui);
+        }
+    }
+
+    fn select_sound(&mut self, kind: Option<SynthKind>) {
+        self.instrument = kind;
+        if let Some(kind) = kind {
+            self.piano.select_synth(kind);
+        }
+    }
+
+    fn open_clip(&mut self, instrument: Instrument, source: ClipSource) {
+        match (instrument, source) {
+            (Instrument::Drums, ClipSource::Drums(id)) if self.sequencer.select_pattern(id) => {
+                self.select_sound(None);
+                self.set_editor(EditorTab::Sequencer);
+            }
+            (Instrument::Synth(kind), ClipSource::Piano(id)) if self.piano.select_pattern(id) => {
+                self.select_sound(Some(kind));
+                self.set_editor(EditorTab::PianoRoll);
+            }
+            _ => return,
+        }
+        self.layout.editor_visible = true;
     }
 
     fn synth_presets(&mut self, ui: &mut Ui, kind: SynthKind) {
@@ -273,6 +367,7 @@ impl Workspace {
 
     fn docks(&mut self, ui: &mut Ui, bounds: Rect) {
         if self.layout.editor_focused {
+            self.arrangement.cancel_drag();
             self.editor(ui, bounds);
             return;
         }
@@ -303,15 +398,12 @@ impl Workspace {
                         .wrap()
                         .min_size(vec2(library.available_width(), 28.0)),
                 )
-                .on_hover_text(text::OPEN_PADS);
+                .on_hover_text(text::SELECT_DRUMS);
             if drum_entry.clicked() {
                 if drum_entry.interact_pointer_pos().is_some() {
                     drum_entry.surrender_focus();
                 }
-                self.layout.editor_visible = true;
-                self.show_pads = true;
-                self.instrument = None;
-                self.synth.select(None, self.transport.as_mut());
+                self.select_sound(None);
             }
             for kind in SynthKind::ALL {
                 let synth_entry = library.add(
@@ -324,10 +416,7 @@ impl Workspace {
                     if synth_entry.interact_pointer_pos().is_some() {
                         synth_entry.surrender_focus();
                     }
-                    self.layout.editor_visible = true;
-                    self.instrument = Some(kind);
-                    self.piano.select_synth(kind);
-                    self.synth.select(self.instrument, self.transport.as_mut());
+                    self.select_sound(Some(kind));
                 }
             }
             widgets::divider(
@@ -380,13 +469,27 @@ impl Workspace {
             true,
             |_| {},
         );
-        widgets::arrangement_grid(ui.painter(), arrangement);
-        widgets::empty(
-            ui,
-            arrangement,
-            PanelIcon::Arrangement,
-            text::ARRANGEMENT_EMPTY,
-        );
+        let mut timeline = drums::panel_content(ui, arrangement, "arrangement-content");
+        let snapshot = self
+            .transport
+            .as_ref()
+            .map_or_else(Default::default, transport::TransportPanel::snapshot);
+        match self.arrangement.show(
+            &mut timeline,
+            snapshot,
+            self.sequencer.active_pattern(),
+            self.piano.active_pattern(),
+        ) {
+            Some(arrangement::Action::Open(instrument, source)) => {
+                self.open_clip(instrument, source)
+            }
+            Some(arrangement::Action::Seek(tick)) => {
+                if let Some(transport) = &mut self.transport {
+                    transport.seek_song(tick);
+                }
+            }
+            None => {}
+        }
         if let Some(editor) = rects.editor {
             self.editor(ui, editor.body);
             widgets::divider(
@@ -411,26 +514,31 @@ impl Workspace {
         if let Some(transport) = &mut self.transport {
             let mut row = toolbar.translate(vec2(0.0, theme::BAR_HEIGHT));
             row.max.y = row.top() + theme::TRANSPORT_HEIGHT;
+            let kit = self.drums.kit();
+            let song = self.arrangement.playback(
+                self.sequencer.patterns(),
+                &self.piano,
+                kit,
+                SynthKind::ALL.map(|kind| self.synth.patch(kind)),
+            );
             transport.show(
                 ui,
                 row,
-                self.sequencer.playback(self.drums.kit()),
+                self.sequencer.playback(kit),
                 self.piano.playback(&self.synth),
+                song,
             );
             content_top = row.bottom();
         }
         bounds.min.y = content_top + theme::GAP;
         self.docks(ui, bounds);
-        if !self.layout.editor_visible || !self.show_piano || self.instrument.is_none() {
+        let piano_active = self.layout.editor_visible && self.editor_tab == EditorTab::PianoRoll;
+        if !piano_active || !self.show_piano {
             self.piano.cancel_drag();
         }
-        self.synth.select(
-            self.instrument.filter(|_| self.layout.editor_visible),
-            self.transport.as_mut(),
-        );
-        if self.layout.editor_visible
-            && let Some(kind) = self.instrument
-        {
+        let piano_instrument = piano_active.then(|| self.piano.instrument());
+        self.synth.select(piano_instrument, self.transport.as_mut());
+        if let Some(kind) = piano_instrument {
             self.synth.input(ui, kind, self.transport.as_mut());
         } else if self.layout.editor_visible {
             self.drums.keyboard(ui, self.transport.as_mut());

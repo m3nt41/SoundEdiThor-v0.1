@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use eframe::egui::{
@@ -7,7 +7,7 @@ use eframe::egui::{
 };
 use soundedithor_instruments::SynthKind;
 use soundedithor_sequencer::{
-    MAX_NOTES, NoteId, PIANO_TICKS, PPQ, PianoNote, PianoPattern, PianoPlayback,
+    MAX_NOTES, NoteId, PIANO_TICKS, PPQ, PatternId, PianoNote, PianoPattern, PianoPlayback,
 };
 
 use crate::{synth::SynthPanel, text, theme, transport::TransportPanel};
@@ -23,6 +23,9 @@ const CLIPBOARD_HEADER: &str = "SoundEdiThor Notes 1";
 
 pub struct PianoRoll {
     pattern: PianoPattern,
+    selected_pattern: PatternId,
+    stored_patterns: BTreeMap<u64, PianoPattern>,
+    next_pattern: u64,
     owner: SynthKind,
     cached: Option<(PianoPattern, PianoPlayback)>,
     selected: BTreeSet<NoteId>,
@@ -41,6 +44,9 @@ impl Default for PianoRoll {
     fn default() -> Self {
         Self {
             pattern: PianoPattern::default(),
+            selected_pattern: PatternId(1),
+            stored_patterns: BTreeMap::new(),
+            next_pattern: 2,
             owner: SynthKind::Astra,
             cached: None,
             selected: BTreeSet::new(),
@@ -58,6 +64,66 @@ impl Default for PianoRoll {
 }
 
 impl PianoRoll {
+    pub fn instrument(&self) -> SynthKind {
+        self.owner
+    }
+
+    pub fn active_pattern(&self) -> PatternId {
+        self.selected_pattern
+    }
+
+    pub fn patterns(&self) -> impl Iterator<Item = (PatternId, &PianoPattern)> {
+        std::iter::once((self.selected_pattern, &self.pattern)).chain(
+            self.stored_patterns
+                .iter()
+                .map(|(&id, pattern)| (PatternId(id), pattern)),
+        )
+    }
+
+    pub fn select_pattern(&mut self, id: PatternId) -> bool {
+        if id == self.selected_pattern {
+            return true;
+        }
+        let Some(pattern) = self.stored_patterns.remove(&id.0) else {
+            return false;
+        };
+        self.stored_patterns.insert(
+            self.selected_pattern.0,
+            std::mem::replace(&mut self.pattern, pattern),
+        );
+        self.selected_pattern = id;
+        self.selected.clear();
+        self.cancel_drag();
+        self.cursor = 0;
+        self.notice = None;
+        true
+    }
+
+    pub fn pattern_picker(&mut self, ui: &mut Ui) {
+        let mut choices: Vec<_> = self.patterns().map(|(id, _)| id).collect();
+        choices.sort_unstable_by_key(|id| id.0);
+        ComboBox::from_id_salt("melody-pattern")
+            .selected_text(melody_name(self.selected_pattern))
+            .show_ui(ui, |ui| {
+                for id in choices {
+                    if ui
+                        .selectable_label(id == self.selected_pattern, melody_name(id))
+                        .clicked()
+                    {
+                        self.select_pattern(id);
+                    }
+                }
+                ui.separator();
+                if ui.button(text::NEW_MELODY).clicked() {
+                    let id = PatternId(self.next_pattern);
+                    self.next_pattern += 1;
+                    self.stored_patterns.insert(id.0, PianoPattern::default());
+                    self.select_pattern(id);
+                    ui.close();
+                }
+            });
+    }
+
     pub fn select_synth(&mut self, kind: SynthKind) {
         self.owner = kind;
     }
@@ -122,7 +188,10 @@ impl PianoRoll {
     ) {
         self.shortcuts(ui);
         let tick = transport.as_deref().and_then(|transport| {
-            (!transport.test_tone_enabled()).then(|| transport.snapshot().piano_tick)
+            let snapshot = transport.snapshot();
+            (!transport.test_tone_enabled()
+                && snapshot.mode == soundedithor_audio::PlaybackMode::Pattern)
+                .then_some(snapshot.piano_tick)
         });
         let preview = self.grid(ui, synth, tick);
         if let Some((pitch, velocity)) = preview
@@ -637,6 +706,10 @@ impl PianoRoll {
             painter.galley(origin, galley, theme::TEXT);
         }
     }
+}
+
+pub(crate) fn melody_name(id: PatternId) -> String {
+    format!("{} {}", text::MELODY, id.0)
 }
 
 #[derive(Clone, Copy)]
