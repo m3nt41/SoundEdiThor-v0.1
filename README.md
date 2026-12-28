@@ -90,3 +90,7 @@ Las pruebas de `soundedithor-instruments` verifican la salida de los 24 presets 
 - [Reglas de trabajo](AGENTS.md)
 - [Registro de cambios](CHANGELOG.md)
 - [Limitaciones conocidas](KNOWN_ISSUES.md)
+
+## Licencia
+
+El código fuente de SoundEdiThor se publica bajo la [licencia MIT](LICENSE). El mockup de referencia en `assets/branding/interface-reference.png` queda fuera del alcance de esta licencia.
